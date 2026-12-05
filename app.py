@@ -25,9 +25,9 @@ import analytics
 import accounts
 
 
-# --------------------------------------------------
+# ==================================================
 # APPLICATION CONFIGURATION
-# --------------------------------------------------
+# ==================================================
 
 app = Flask(__name__)
 
@@ -48,11 +48,29 @@ TOKEN_FILE = DATA_DIR / "tiktok_tokens.json"
 
 TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/"
 AUTHORIZE_URL = "https://www.tiktok.com/v2/auth/authorize/"
+PROFILE_URL = "https://open.tiktokapis.com/v2/user/info/"
 
 
-# --------------------------------------------------
+# ==================================================
 # TOKEN STORAGE
-# --------------------------------------------------
+# ==================================================
+
+def load_tokens():
+    """Load TikTok tokens from persistent storage."""
+
+    if not TOKEN_FILE.exists():
+        return {}
+
+    try:
+        with open(TOKEN_FILE, "r", encoding="utf-8") as file:
+            data = json.load(file)
+
+        return data if isinstance(data, dict) else {}
+
+    except (OSError, json.JSONDecodeError):
+        app.logger.exception("Could not read token file")
+        return {}
+
 
 def save_tokens(token_data):
     """Save TikTok tokens to Railway persistent volume."""
@@ -79,14 +97,12 @@ def save_tokens(token_data):
             existing.get("scope", "")
         ),
         "expires_at": (
-            int(time.time()) +
-            int(token_data.get("expires_in", 0))
+            int(time.time()) + int(token_data["expires_in"])
             if token_data.get("expires_in")
             else existing.get("expires_at", 0)
         ),
         "refresh_expires_at": (
-            int(time.time()) +
-            int(token_data.get("refresh_expires_in", 0))
+            int(time.time()) + int(token_data["refresh_expires_in"])
             if token_data.get("refresh_expires_in")
             else existing.get("refresh_expires_at", 0)
         ),
@@ -104,25 +120,8 @@ def save_tokens(token_data):
     return saved
 
 
-def load_tokens():
-    """Load saved TikTok tokens."""
-
-    if not TOKEN_FILE.exists():
-        return {}
-
-    try:
-        with open(TOKEN_FILE, "r", encoding="utf-8") as file:
-            data = json.load(file)
-
-        return data if isinstance(data, dict) else {}
-
-    except (OSError, json.JSONDecodeError):
-        app.logger.exception("Could not read TikTok token file")
-        return {}
-
-
 def token_is_valid():
-    """Check whether an access token exists and has not expired."""
+    """Check whether the saved access token is still valid."""
 
     tokens = load_tokens()
 
@@ -131,6 +130,10 @@ def token_is_valid():
 
     return int(tokens.get("expires_at", 0)) > int(time.time()) + 60
 
+
+# ==================================================
+# REFRESH TIKTOK TOKEN
+# ==================================================
 
 def refresh_tiktok_token():
     """Refresh the saved TikTok access token."""
@@ -144,10 +147,9 @@ def refresh_tiktok_token():
     if not CLIENT_KEY or not CLIENT_SECRET:
         return False, "TikTok credentials are missing."
 
-    if (
-        tokens.get("refresh_expires_at")
-        and int(tokens["refresh_expires_at"]) <= int(time.time())
-    ):
+    refresh_expiry = tokens.get("refresh_expires_at", 0)
+
+    if refresh_expiry and int(refresh_expiry) <= int(time.time()):
         return False, "Refresh token has expired. Please log in again."
 
     data = {
@@ -170,7 +172,10 @@ def refresh_tiktok_token():
         result = response.json()
 
         if not response.ok or not result.get("access_token"):
-            app.logger.error("TikTok token refresh failed: %s", result)
+            app.logger.error(
+                "TikTok token refresh failed. HTTP status: %s",
+                response.status_code
+            )
             return False, "TikTok token refresh failed."
 
         save_tokens(result)
@@ -182,9 +187,9 @@ def refresh_tiktok_token():
         return False, "Connection or storage error during token refresh."
 
 
-# --------------------------------------------------
+# ==================================================
 # HTML LAYOUT
-# --------------------------------------------------
+# ==================================================
 
 BASE = """
 <!DOCTYPE html>
@@ -258,6 +263,12 @@ td, th {
 .small {
     color: #9ca3af;
 }
+.avatar {
+    width: 110px;
+    height: 110px;
+    object-fit: cover;
+    border-radius: 50%;
+}
 </style>
 </head>
 
@@ -274,6 +285,7 @@ td, th {
 <a href="/analytics">Analytics</a>
 <a href="/login">TikTok Login</a>
 <a href="/token-status">Token Status</a>
+<a href="/tiktok-profile">TikTok Profile</a>
 </nav>
 
 {{ content|safe }}
@@ -294,9 +306,9 @@ def page(title, template, **context):
     )
 
 
-# --------------------------------------------------
+# ==================================================
 # HOME
-# --------------------------------------------------
+# ==================================================
 
 @app.route("/")
 def home():
@@ -314,7 +326,9 @@ def home():
             <p>Ideas per day: {{ ideas_count }}</p>
             <p>Scripts per day: {{ scripts_count }}</p>
 
-            <p>Automatic posting: <strong>DISABLED</strong></p>
+            <p>Automatic posting:
+                <strong>DISABLED</strong>
+            </p>
 
             <p>
                 TikTok connection:
@@ -339,9 +353,9 @@ def home():
     )
 
 
-# --------------------------------------------------
+# ==================================================
 # CONTENT IDEAS
-# --------------------------------------------------
+# ==================================================
 
 @app.route("/ideas", methods=["GET", "POST"])
 def ideas_page():
@@ -360,7 +374,7 @@ def ideas_page():
                 selected_category or None
             )
 
-        except ValueError:
+        except (ValueError, TypeError):
             result = []
 
     return page(
@@ -415,9 +429,9 @@ def ideas_page():
     )
 
 
-# --------------------------------------------------
+# ==================================================
 # VIDEO SCRIPTS
-# --------------------------------------------------
+# ==================================================
 
 @app.route("/scripts", methods=["GET", "POST"])
 def scripts_page():
@@ -472,9 +486,9 @@ def scripts_page():
     )
 
 
-# --------------------------------------------------
+# ==================================================
 # TIKTOK ACCOUNTS
-# --------------------------------------------------
+# ==================================================
 
 @app.route("/accounts", methods=["GET", "POST"])
 def accounts_page():
@@ -554,9 +568,9 @@ def accounts_page():
     )
 
 
-# --------------------------------------------------
+# ==================================================
 # ANALYTICS
-# --------------------------------------------------
+# ==================================================
 
 @app.route("/analytics", methods=["GET", "POST"])
 def analytics_page():
@@ -661,9 +675,9 @@ def analytics_page():
     )
 
 
-# --------------------------------------------------
+# ==================================================
 # TIKTOK LOGIN
-# --------------------------------------------------
+# ==================================================
 
 @app.route("/login")
 def login():
@@ -686,9 +700,9 @@ def login():
     return redirect(url)
 
 
-# --------------------------------------------------
+# ==================================================
 # TIKTOK CALLBACK AND TOKEN SAVE
-# --------------------------------------------------
+# ==================================================
 
 @app.route("/callback")
 def callback():
@@ -731,8 +745,8 @@ def callback():
 
         if not response.ok or not token_data.get("access_token"):
             app.logger.error(
-                "TikTok token exchange failed: %s",
-                token_data
+                "TikTok token exchange failed. HTTP status: %s",
+                response.status_code
             )
             return "Token exchange failed.", 400
 
@@ -745,6 +759,7 @@ def callback():
         <h2>TikTok authorization completed.</h2>
         <p>Token received and saved to persistent storage.</p>
         <p><a href="/token-status">View token status</a></p>
+        <p><a href="/tiktok-profile">View TikTok profile</a></p>
         <p><a href="/">Return to Moty Money Bot</a></p>
         """
 
@@ -753,9 +768,156 @@ def callback():
         return "Connection or token storage error.", 502
 
 
-# --------------------------------------------------
+# ==================================================
+# TIKTOK PROFILE API
+# ==================================================
+
+@app.route("/tiktok-profile")
+def tiktok_profile():
+    tokens = load_tokens()
+    access_token = tokens.get("access_token")
+
+    if not access_token:
+        return page(
+            "TikTok Profile",
+            """
+            <div class="card">
+                <h2>TikTok Profile</h2>
+                <p>Account is not connected.</p>
+                <a class="button" href="/login">Connect TikTok</a>
+            </div>
+            """
+        )
+
+    if not token_is_valid():
+        return page(
+            "TikTok Profile",
+            """
+            <div class="card">
+                <h2>Access token expired</h2>
+                <p>Please refresh your TikTok token first.</p>
+                <a class="button" href="/token-status">
+                    Token Status
+                </a>
+            </div>
+            """
+        )
+
+    try:
+        response = requests.get(
+            PROFILE_URL,
+            params={
+                "fields": "open_id,display_name,avatar_url"
+            },
+            headers={
+                "Authorization": f"Bearer {access_token}"
+            },
+            timeout=30,
+        )
+
+        result = response.json()
+
+        if not response.ok:
+            app.logger.error(
+                "TikTok profile request failed. HTTP status: %s",
+                response.status_code
+            )
+
+            return page(
+                "TikTok Profile",
+                """
+                <div class="card">
+                    <h2>Profile request failed</h2>
+                    <p>
+                        TikTok API returned HTTP
+                        {{ status_code }}.
+                    </p>
+                    <a href="/token-status">Token Status</a>
+                </div>
+                """,
+                status_code=response.status_code
+            )
+
+        error = result.get("error", {})
+
+        if error.get("code") not in (None, "ok"):
+            app.logger.error(
+                "TikTok profile API error: %s",
+                error.get("code")
+            )
+
+            return page(
+                "TikTok Profile",
+                """
+                <div class="card">
+                    <h2>TikTok API Error</h2>
+                    <p>{{ error_message }}</p>
+                    <p>Please check the TikTok app permissions.</p>
+                </div>
+                """,
+                error_message=error.get(
+                    "message", "Unknown API error"
+                )
+            )
+
+        profile = result.get("data", {}).get("user", {})
+
+        if not profile:
+            return page(
+                "TikTok Profile",
+                """
+                <div class="card">
+                    <h2>No profile data returned</h2>
+                    <p>TikTok did not return user information.</p>
+                </div>
+                """
+            )
+
+        return page(
+            "TikTok Profile",
+            """
+            <div class="card">
+                <h2>Connected TikTok Profile</h2>
+
+                {% if profile.avatar_url %}
+                <img
+                    class="avatar"
+                    src="{{ profile.avatar_url }}"
+                    alt="TikTok avatar"
+                >
+                {% endif %}
+
+                <p>
+                    <strong>Name:</strong>
+                    {{ profile.display_name or "Not available" }}
+                </p>
+
+                <p>
+                    <strong>Open ID:</strong>
+                    {{ profile.open_id or "Not available" }}
+                </p>
+
+                <p>
+                    <strong>API status:</strong>
+                    SUCCESS
+                </p>
+
+                <p class="small">
+                    Automatic video publishing is disabled.
+                </p>
+            </div>
+            """,
+            profile=profile
+        )
+
+    except (requests.RequestException, ValueError):
+        app.logger.exception("TikTok profile request error")
+        return "Could not connect to TikTok API.", 502
+
+
+# ==================================================
 # TOKEN STATUS
-# --------------------------------------------------
+# ==================================================
 
 @app.route("/token-status")
 def token_status():
@@ -808,6 +970,12 @@ def token_status():
             <form method="POST" action="/refresh-token">
                 <button class="button">Refresh TikTok Token</button>
             </form>
+
+            <p>
+                <a class="button" href="/tiktok-profile">
+                    Get TikTok Profile
+                </a>
+            </p>
             {% else %}
             <a class="button" href="/login">Connect TikTok</a>
             {% endif %}
@@ -821,9 +989,9 @@ def token_status():
     )
 
 
-# --------------------------------------------------
+# ==================================================
 # MANUAL TOKEN REFRESH
-# --------------------------------------------------
+# ==================================================
 
 @app.route("/refresh-token", methods=["POST"])
 def refresh_token_page():
@@ -834,12 +1002,13 @@ def refresh_token_page():
     return redirect("/token-status")
 
 
-# --------------------------------------------------
+# ==================================================
 # START APPLICATION
-# --------------------------------------------------
+# ==================================================
 
 if __name__ == "__main__":
     app.run(
         host="0.0.0.0",
         port=int(os.getenv("PORT", "5000")),
     )
+k
