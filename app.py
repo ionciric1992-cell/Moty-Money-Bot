@@ -1,6 +1,9 @@
 
 import os
+import json
+import time
 import secrets
+from pathlib import Path
 from urllib.parse import urlencode
 
 import requests
@@ -22,13 +25,166 @@ import analytics
 import accounts
 
 
+# --------------------------------------------------
+# APPLICATION CONFIGURATION
+# --------------------------------------------------
+
 app = Flask(__name__)
+
 app.secret_key = os.getenv("FLASK_SECRET_KEY", "")
+
+app.config.update(
+    SESSION_COOKIE_SECURE=True,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+)
 
 CLIENT_KEY = os.getenv("TIKTOK_CLIENT_KEY", "")
 CLIENT_SECRET = os.getenv("TIKTOK_CLIENT_SECRET", "")
 REDIRECT_URI = os.getenv("TIKTOK_REDIRECT_URI", "")
 
+DATA_DIR = Path("/data")
+TOKEN_FILE = DATA_DIR / "tiktok_tokens.json"
+
+TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/"
+AUTHORIZE_URL = "https://www.tiktok.com/v2/auth/authorize/"
+
+
+# --------------------------------------------------
+# TOKEN STORAGE
+# --------------------------------------------------
+
+def save_tokens(token_data):
+    """Save TikTok tokens to Railway persistent volume."""
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+    existing = load_tokens()
+
+    saved = {
+        "access_token": token_data.get(
+            "access_token",
+            existing.get("access_token")
+        ),
+        "refresh_token": token_data.get(
+            "refresh_token",
+            existing.get("refresh_token")
+        ),
+        "open_id": token_data.get(
+            "open_id",
+            existing.get("open_id")
+        ),
+        "scope": token_data.get(
+            "scope",
+            existing.get("scope", "")
+        ),
+        "expires_at": (
+            int(time.time()) +
+            int(token_data.get("expires_in", 0))
+            if token_data.get("expires_in")
+            else existing.get("expires_at", 0)
+        ),
+        "refresh_expires_at": (
+            int(time.time()) +
+            int(token_data.get("refresh_expires_in", 0))
+            if token_data.get("refresh_expires_in")
+            else existing.get("refresh_expires_at", 0)
+        ),
+        "saved_at": int(time.time()),
+    }
+
+    temporary_file = DATA_DIR / "tiktok_tokens.tmp"
+
+    with open(temporary_file, "w", encoding="utf-8") as file:
+        json.dump(saved, file, indent=2)
+
+    os.chmod(temporary_file, 0o600)
+    os.replace(temporary_file, TOKEN_FILE)
+
+    return saved
+
+
+def load_tokens():
+    """Load saved TikTok tokens."""
+
+    if not TOKEN_FILE.exists():
+        return {}
+
+    try:
+        with open(TOKEN_FILE, "r", encoding="utf-8") as file:
+            data = json.load(file)
+
+        return data if isinstance(data, dict) else {}
+
+    except (OSError, json.JSONDecodeError):
+        app.logger.exception("Could not read TikTok token file")
+        return {}
+
+
+def token_is_valid():
+    """Check whether an access token exists and has not expired."""
+
+    tokens = load_tokens()
+
+    if not tokens.get("access_token"):
+        return False
+
+    return int(tokens.get("expires_at", 0)) > int(time.time()) + 60
+
+
+def refresh_tiktok_token():
+    """Refresh the saved TikTok access token."""
+
+    tokens = load_tokens()
+    refresh_token = tokens.get("refresh_token")
+
+    if not refresh_token:
+        return False, "No refresh token is saved."
+
+    if not CLIENT_KEY or not CLIENT_SECRET:
+        return False, "TikTok credentials are missing."
+
+    if (
+        tokens.get("refresh_expires_at")
+        and int(tokens["refresh_expires_at"]) <= int(time.time())
+    ):
+        return False, "Refresh token has expired. Please log in again."
+
+    data = {
+        "client_key": CLIENT_KEY,
+        "client_secret": CLIENT_SECRET,
+        "grant_type": "refresh_token",
+        "refresh_token": refresh_token,
+    }
+
+    try:
+        response = requests.post(
+            TOKEN_URL,
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded"
+            },
+            data=data,
+            timeout=30,
+        )
+
+        result = response.json()
+
+        if not response.ok or not result.get("access_token"):
+            app.logger.error("TikTok token refresh failed: %s", result)
+            return False, "TikTok token refresh failed."
+
+        save_tokens(result)
+
+        return True, "TikTok token refreshed and saved."
+
+    except (requests.RequestException, ValueError, OSError):
+        app.logger.exception("TikTok token refresh error")
+        return False, "Connection or storage error during token refresh."
+
+
+# --------------------------------------------------
+# HTML LAYOUT
+# --------------------------------------------------
 
 BASE = """
 <!DOCTYPE html>
@@ -37,6 +193,7 @@ BASE = """
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} - Moty Money Bot</title>
+
 <style>
 body {
     font-family: Arial, sans-serif;
@@ -66,12 +223,14 @@ nav a, .button {
     text-decoration: none;
     border: 0;
     cursor: pointer;
+    display: inline-block;
 }
 .card {
     background: #1f2937;
     padding: 18px;
     border-radius: 12px;
     margin: 14px 0;
+    overflow-wrap: anywhere;
 }
 input, select {
     display: block;
@@ -94,15 +253,19 @@ table {
 td, th {
     padding: 9px;
     border-bottom: 1px solid #4b5563;
+    text-align: left;
 }
 .small {
     color: #9ca3af;
 }
 </style>
 </head>
+
 <body>
 <div class="container">
+
 <h1>Moty Money Bot</h1>
+
 <nav>
 <a href="/">Home</a>
 <a href="/ideas">Ideas</a>
@@ -110,8 +273,11 @@ td, th {
 <a href="/accounts">Accounts</a>
 <a href="/analytics">Analytics</a>
 <a href="/login">TikTok Login</a>
+<a href="/token-status">Token Status</a>
 </nav>
+
 {{ content|safe }}
+
 </div>
 </body>
 </html>
@@ -120,6 +286,7 @@ td, th {
 
 def page(title, template, **context):
     content = render_template_string(template, **context)
+
     return render_template_string(
         BASE,
         title=title,
@@ -127,18 +294,34 @@ def page(title, template, **context):
     )
 
 
+# --------------------------------------------------
+# HOME
+# --------------------------------------------------
+
 @app.route("/")
 def home():
+    connected = bool(load_tokens().get("access_token"))
+
     return page(
         "Dashboard",
         """
         <div class="card">
             <h2>Welcome to Moty Money Bot</h2>
+
             <p>Content planning and TikTok account management.</p>
+
             <p>Account: {{ username }}</p>
             <p>Ideas per day: {{ ideas_count }}</p>
             <p>Scripts per day: {{ scripts_count }}</p>
+
             <p>Automatic posting: <strong>DISABLED</strong></p>
+
+            <p>
+                TikTok connection:
+                <strong>
+                {{ "TOKEN SAVED" if connected else "NOT CONNECTED" }}
+                </strong>
+            </p>
         </div>
 
         <div class="card">
@@ -151,9 +334,14 @@ def home():
         """,
         username=config.TIKTOK_USERNAME,
         ideas_count=config.IDEAS_PER_DAY,
-        scripts_count=config.SCRIPTS_PER_DAY
+        scripts_count=config.SCRIPTS_PER_DAY,
+        connected=connected
     )
 
+
+# --------------------------------------------------
+# CONTENT IDEAS
+# --------------------------------------------------
 
 @app.route("/ideas", methods=["GET", "POST"])
 def ideas_page():
@@ -171,6 +359,7 @@ def ideas_page():
                 count,
                 selected_category or None
             )
+
         except ValueError:
             result = []
 
@@ -195,6 +384,7 @@ def ideas_page():
                 </select>
 
                 <label>Number of ideas</label>
+
                 <input
                     type="number"
                     name="count"
@@ -210,6 +400,7 @@ def ideas_page():
         {% if result %}
         <div class="card">
             <h3>Your ideas</h3>
+
             <ol>
                 {% for idea in result %}
                 <li>{{ idea }}</li>
@@ -224,15 +415,19 @@ def ideas_page():
     )
 
 
+# --------------------------------------------------
+# VIDEO SCRIPTS
+# --------------------------------------------------
+
 @app.route("/scripts", methods=["GET", "POST"])
 def scripts_page():
     result = None
 
     if request.method == "POST":
         topic = request.form.get("topic", "").strip()
-        result = scripts.generate_script(
-            topic or "Motivation"
-        )
+
+        if topic:
+            result = scripts.generate_script(topic)
 
     return page(
         "Video Scripts",
@@ -262,20 +457,9 @@ def scripts_page():
                 {{ result.duration_seconds }} seconds
             </p>
 
-            <p>
-                <strong>HOOK:</strong><br>
-                {{ result.hook }}
-            </p>
-
-            <p>
-                <strong>BODY:</strong><br>
-                {{ result.body }}
-            </p>
-
-            <p>
-                <strong>CTA:</strong><br>
-                {{ result.cta }}
-            </p>
+            <p><strong>HOOK:</strong><br>{{ result.hook }}</p>
+            <p><strong>BODY:</strong><br>{{ result.body }}</p>
+            <p><strong>CTA:</strong><br>{{ result.cta }}</p>
 
             <p>
                 <strong>HASHTAGS:</strong><br>
@@ -288,6 +472,10 @@ def scripts_page():
     )
 
 
+# --------------------------------------------------
+# TIKTOK ACCOUNTS
+# --------------------------------------------------
+
 @app.route("/accounts", methods=["GET", "POST"])
 def accounts_page():
     message = ""
@@ -299,6 +487,7 @@ def accounts_page():
 
         if not username or not niche or not goal:
             message = "Please complete all fields."
+
         else:
             current = accounts.load_accounts()
 
@@ -307,6 +496,7 @@ def accounts_page():
                 for item in current
             ):
                 message = "This account already exists."
+
             else:
                 current.append({
                     "username": username,
@@ -328,25 +518,13 @@ def accounts_page():
 
             <form method="POST">
                 <label>Username</label>
-                <input
-                    name="username"
-                    placeholder="@username"
-                    required
-                >
+                <input name="username" placeholder="@username" required>
 
                 <label>Niche</label>
-                <input
-                    name="niche"
-                    placeholder="Motivation"
-                    required
-                >
+                <input name="niche" placeholder="Motivation" required>
 
                 <label>Goal</label>
-                <input
-                    name="goal"
-                    placeholder="Grow audience"
-                    required
-                >
+                <input name="goal" placeholder="Grow audience" required>
 
                 <button class="button">Add Account</button>
             </form>
@@ -376,6 +554,10 @@ def accounts_page():
     )
 
 
+# --------------------------------------------------
+# ANALYTICS
+# --------------------------------------------------
+
 @app.route("/analytics", methods=["GET", "POST"])
 def analytics_page():
     if request.method == "POST":
@@ -387,6 +569,9 @@ def analytics_page():
             likes = int(request.form.get("likes", "0"))
             comments = int(request.form.get("comments", "0"))
             shares = int(request.form.get("shares", "0"))
+
+            if min(views, likes, comments, shares) < 0:
+                raise ValueError("Statistics cannot be negative.")
 
             if not username or not topic:
                 raise ValueError(
@@ -402,10 +587,7 @@ def analytics_page():
                 shares
             )
 
-            flash(
-                "Statistics saved successfully.",
-                "success"
-            )
+            flash("Statistics saved successfully.", "success")
 
         except ValueError as error:
             flash(str(error), "error")
@@ -423,50 +605,22 @@ def analytics_page():
 
             <form method="POST">
                 <label>TikTok username</label>
-                <input
-                    name="username"
-                    placeholder="@username"
-                    required
-                >
+                <input name="username" placeholder="@username" required>
 
                 <label>Video topic</label>
-                <input
-                    name="topic"
-                    placeholder="Video topic"
-                    required
-                >
+                <input name="topic" placeholder="Video topic" required>
 
                 <label>Views</label>
-                <input
-                    type="number"
-                    name="views"
-                    min="0"
-                    required
-                >
+                <input type="number" name="views" min="0" required>
 
                 <label>Likes</label>
-                <input
-                    type="number"
-                    name="likes"
-                    min="0"
-                    required
-                >
+                <input type="number" name="likes" min="0" required>
 
                 <label>Comments</label>
-                <input
-                    type="number"
-                    name="comments"
-                    min="0"
-                    required
-                >
+                <input type="number" name="comments" min="0" required>
 
                 <label>Shares</label>
-                <input
-                    type="number"
-                    name="shares"
-                    min="0"
-                    required
-                >
+                <input type="number" name="shares" min="0" required>
 
                 <button class="button">Save Statistics</button>
             </form>
@@ -507,6 +661,10 @@ def analytics_page():
     )
 
 
+# --------------------------------------------------
+# TIKTOK LOGIN
+# --------------------------------------------------
+
 @app.route("/login")
 def login():
     if not CLIENT_KEY or not REDIRECT_URI or not app.secret_key:
@@ -523,13 +681,14 @@ def login():
         "state": state,
     }
 
-    url = (
-        "https://www.tiktok.com/v2/auth/authorize/?"
-        + urlencode(params)
-    )
+    url = AUTHORIZE_URL + "?" + urlencode(params)
 
     return redirect(url)
 
+
+# --------------------------------------------------
+# TIKTOK CALLBACK AND TOKEN SAVE
+# --------------------------------------------------
 
 @app.route("/callback")
 def callback():
@@ -560,7 +719,7 @@ def callback():
 
     try:
         response = requests.post(
-            "https://open.tiktokapis.com/v2/oauth/token/",
+            TOKEN_URL,
             headers={
                 "Content-Type": "application/x-www-form-urlencoded"
             },
@@ -568,23 +727,116 @@ def callback():
             timeout=30,
         )
 
-        if response.status_code != 200:
-            return "Token exchange failed.", 400
-
         token_data = response.json()
 
-        if not token_data.get("access_token"):
-            return "TikTok did not return an access token.", 400
+        if not response.ok or not token_data.get("access_token"):
+            app.logger.error(
+                "TikTok token exchange failed: %s",
+                token_data
+            )
+            return "Token exchange failed.", 400
+
+        saved = save_tokens(token_data)
+
+        if not saved.get("access_token"):
+            return "Token was not saved.", 500
 
         return """
         <h2>TikTok authorization completed.</h2>
-        <p>Token received by server.</p>
+        <p>Token received and saved to persistent storage.</p>
+        <p><a href="/token-status">View token status</a></p>
         <p><a href="/">Return to Moty Money Bot</a></p>
         """
 
-    except (requests.RequestException, ValueError):
-        return "Connection or response error with TikTok.", 502
+    except (requests.RequestException, ValueError, OSError):
+        app.logger.exception("TikTok callback error")
+        return "Connection or token storage error.", 502
 
+
+# --------------------------------------------------
+# TOKEN STATUS
+# --------------------------------------------------
+
+@app.route("/token-status")
+def token_status():
+    tokens = load_tokens()
+
+    connected = bool(tokens.get("access_token"))
+
+    expires_at = tokens.get("expires_at", 0)
+    refresh_expires_at = tokens.get("refresh_expires_at", 0)
+
+    expires_text = (
+        time.strftime(
+            "%Y-%m-%d %H:%M:%S UTC",
+            time.gmtime(expires_at)
+        )
+        if expires_at else "Unknown"
+    )
+
+    refresh_text = (
+        time.strftime(
+            "%Y-%m-%d %H:%M:%S UTC",
+            time.gmtime(refresh_expires_at)
+        )
+        if refresh_expires_at else "Unknown"
+    )
+
+    return page(
+        "TikTok Token Status",
+        """
+        <div class="card">
+            <h2>TikTok Connection Status</h2>
+
+            <p>
+                Connection:
+                <strong>
+                {{ "TOKEN SAVED" if connected else "NOT CONNECTED" }}
+                </strong>
+            </p>
+
+            <p>Open ID: {{ open_id or "Not available" }}</p>
+            <p>Scopes: {{ scope or "Not available" }}</p>
+            <p>Access token expires: {{ expires_text }}</p>
+            <p>Refresh token expires: {{ refresh_text }}</p>
+
+            <p class="small">
+                The actual access and refresh tokens are not displayed.
+            </p>
+
+            {% if connected %}
+            <form method="POST" action="/refresh-token">
+                <button class="button">Refresh TikTok Token</button>
+            </form>
+            {% else %}
+            <a class="button" href="/login">Connect TikTok</a>
+            {% endif %}
+        </div>
+        """,
+        connected=connected,
+        open_id=tokens.get("open_id"),
+        scope=tokens.get("scope"),
+        expires_text=expires_text,
+        refresh_text=refresh_text
+    )
+
+
+# --------------------------------------------------
+# MANUAL TOKEN REFRESH
+# --------------------------------------------------
+
+@app.route("/refresh-token", methods=["POST"])
+def refresh_token_page():
+    success, message = refresh_tiktok_token()
+
+    flash(message, "success" if success else "error")
+
+    return redirect("/token-status")
+
+
+# --------------------------------------------------
+# START APPLICATION
+# --------------------------------------------------
 
 if __name__ == "__main__":
     app.run(
