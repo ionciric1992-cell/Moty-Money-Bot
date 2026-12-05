@@ -1,9 +1,11 @@
 
 import csv
-import os
-from datetime import datetime
+import shutil
+from pathlib import Path
+from datetime import datetime, timezone
 
-DATA_FILE = "performance.csv"
+DATA_FILE = Path("/data/performance.csv")
+LEGACY_DATA_FILE = Path("performance.csv")
 
 HEADERS = [
     "date",
@@ -17,27 +19,46 @@ HEADERS = [
 ]
 
 
+def prepare_data_file():
+    DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+    # Preserve old statistics if the previous file still exists.
+    if not DATA_FILE.exists() and LEGACY_DATA_FILE.exists():
+        shutil.copy2(LEGACY_DATA_FILE, DATA_FILE)
+
+
 def record_video(username, topic, views, likes, comments, shares):
     metrics = (views, likes, comments, shares)
 
-    if any(not isinstance(value, int) or value < 0 for value in metrics):
+    if any(
+        not isinstance(value, int)
+        or isinstance(value, bool)
+        or value < 0
+        for value in metrics
+    ):
         raise ValueError("Metrics must be non-negative integers")
 
-    file_exists = os.path.exists(DATA_FILE)
-    file_empty = file_exists and os.path.getsize(DATA_FILE) == 0
+    if not username.strip() or not topic.strip():
+        raise ValueError("Username and topic are required")
+
+    prepare_data_file()
+
+    file_needs_header = (
+        not DATA_FILE.exists() or DATA_FILE.stat().st_size == 0
+    )
+
+    engagement = 0.0
+    if views > 0:
+        engagement = (likes + comments + shares) / views * 100
 
     with open(DATA_FILE, "a", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
 
-        if not file_exists or file_empty:
+        if file_needs_header:
             writer.writerow(HEADERS)
 
-        engagement = 0.0
-        if views > 0:
-            engagement = (likes + comments + shares) / views * 100
-
         writer.writerow([
-            datetime.now().isoformat(),
+            datetime.now(timezone.utc).isoformat(),
             username,
             topic,
             views,
@@ -49,10 +70,9 @@ def record_video(username, topic, views, likes, comments, shares):
 
 
 def load_performance():
-    if not os.path.exists(DATA_FILE):
-        return []
+    prepare_data_file()
 
-    if os.path.getsize(DATA_FILE) == 0:
+    if not DATA_FILE.exists() or DATA_FILE.stat().st_size == 0:
         return []
 
     with open(DATA_FILE, newline="", encoding="utf-8") as file:
