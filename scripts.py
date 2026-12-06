@@ -203,6 +203,7 @@ CONTENT_PROFILES = {
 }
 
 
+
 def detect_profile(topic):
     text = topic.lower()
 
@@ -228,73 +229,153 @@ def make_hashtags(topic, profile):
     return list(dict.fromkeys(tags))[:5]
 
 
-def generate_script(topic="Motivation", duration=30):
+SCRIPT_STYLES = {
+    "practical": "Practical",
+    "motivational": "Motivational",
+    "intriguing": "Intriguing",
+    "combined": "Combined",
+}
+
+
+def generate_script(topic="Motivation", duration=30, style="combined"):
     topic = str(topic).strip()
 
     if not topic:
         topic = "Motivation"
 
+    try:
+        duration = int(duration)
+    except (ValueError, TypeError):
+        duration = 30
+
     if duration not in (30, 45, 60):
         duration = 30
 
+    if style not in SCRIPT_STYLES:
+        style = "combined"
+
     profile_name, profile = detect_profile(topic)
 
-    hook = random.choice(profile["hooks"])
     problem = random.choice(profile["problems"])
     steps = random.choice(profile["advice"])
     cta = random.choice(profile["ctas"])
 
+    if style == "practical":
+        hook = random.choice([
+            f"Here are three practical ways to improve: {topic}.",
+            f"Want better results with {topic}? Start with these steps.",
+            f"Try these three simple actions for {topic}."
+        ])
+
+        explanations = [
+            "Start with this action today.",
+            "Make this a regular part of your routine.",
+            "Review your progress and adjust when needed."
+        ]
+
+        ending = "Choose one step and put it into practice today."
+
+    elif style == "motivational":
+        hook = random.choice([
+            f"Your progress with {topic} starts with one decision.",
+            f"Do not wait for the perfect moment to improve {topic}.",
+            f"Small actions today can change your future."
+        ])
+
+        explanations = [
+            "Believe that small progress is still progress.",
+            "Stay consistent even when results take time.",
+            "Keep going and learn from every experience."
+        ]
+
+        ending = "Your future is built by the actions you take today."
+
+    elif style == "intriguing":
+        hook = random.choice([
+            f"Most people overlook this important detail about {topic}.",
+            f"What if one small change could improve {topic}?",
+            f"There is one mistake that can make {topic} much harder."
+        ])
+
+        explanations = [
+            "This is where many people miss an opportunity.",
+            "The result may be better than you expect.",
+            "Pay attention to this step before moving forward."
+        ]
+
+        ending = "Try it and see what changes."
+
+    else:
+        hook = random.choice([
+            f"Want to improve {topic}? Start with these three steps.",
+            f"One overlooked mistake could be holding you back.",
+            f"Here is a simple way to make progress with {topic}."
+        ])
+
+        explanations = [
+            "Start small and apply this in everyday life.",
+            "Build a routine you can realistically maintain.",
+            "Track your progress and keep improving."
+        ]
+
+        ending = "Take action today and keep moving forward."
+
     if duration == 30:
         body = (
-            f"Let's talk about: {topic}\n\n"
+            f"THE TOPIC:\n{topic}\n\n"
             f"THE PROBLEM:\n{problem}\n\n"
-            f"THREE PRACTICAL STEPS:\n\n"
+            f"THREE STEPS:\n\n"
             f"1. {steps[0]}\n\n"
             f"2. {steps[1]}\n\n"
             f"3. {steps[2]}\n\n"
-            f"Start today and stay consistent."
+            f"{ending}"
         )
 
     elif duration == 45:
         body = (
-            f"Let's talk about: {topic}\n\n"
+            f"THE TOPIC:\n{topic}\n\n"
             f"THE PROBLEM:\n{problem}\n\n"
             f"THREE PRACTICAL STEPS:\n\n"
             f"1. {steps[0]}\n"
-            f"This helps you understand where to begin.\n\n"
+            f"{explanations[0]}\n\n"
             f"2. {steps[1]}\n"
-            f"Make this a regular part of your routine.\n\n"
+            f"{explanations[1]}\n\n"
             f"3. {steps[2]}\n"
-            f"Small improvements can make a difference over time.\n\n"
-            f"Start with one step today and keep going."
+            f"{explanations[2]}\n\n"
+            f"{ending}"
         )
 
     else:
         body = (
-            f"Let's talk about: {topic}\n\n"
+            f"THE TOPIC:\n{topic}\n\n"
             f"THE PROBLEM:\n{problem}\n\n"
+            f"WHY IT MATTERS:\n"
+            f"Your daily decisions and habits can influence "
+            f"the results you achieve over time.\n\n"
             f"THREE PRACTICAL STEPS:\n\n"
             f"1. {steps[0]}\n"
-            f"Think about how you can apply this in your daily life. "
-            f"Choose one small action and begin today.\n\n"
+            f"{explanations[0]} "
+            f"Think about how you can use this in your daily life.\n\n"
             f"2. {steps[1]}\n"
-            f"Do not try to change everything at once. "
-            f"Build a routine that you can realistically maintain.\n\n"
+            f"{explanations[1]} "
+            f"Give yourself time to build this habit.\n\n"
             f"3. {steps[2]}\n"
-            f"Check your progress regularly. Learn from mistakes "
-            f"and adjust your approach when necessary.\n\n"
-            f"The important thing is to take action, remain patient "
-            f"and keep improving one step at a time."
+            f"{explanations[2]} "
+            f"Learn from mistakes and adjust your approach.\n\n"
+            f"{ending}"
         )
 
     return {
         "topic": topic,
         "duration_seconds": duration,
+        "style": style,
+        "style_name": SCRIPT_STYLES[style],
         "hook": hook,
         "body": body,
         "cta": cta,
         "hashtags": make_hashtags(topic, profile)
     }
+
 
 
 
