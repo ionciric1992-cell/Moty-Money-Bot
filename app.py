@@ -440,10 +440,12 @@ def ideas_page():
 # VIDEO SCRIPTS
 # ==================================================
 
+
 @app.route("/scripts", methods=["GET", "POST"])
 def scripts_page():
     result = None
     selected_duration = 30
+    selected_style = "combined"
 
     if request.method == "POST":
         topic = request.form.get("topic", "").strip()
@@ -456,14 +458,28 @@ def scripts_page():
             if selected_duration not in (30, 45, 60):
                 selected_duration = 30
 
+            selected_style = request.form.get(
+                "style", "combined"
+            )
+
+            if selected_style not in (
+                "practical",
+                "motivational",
+                "intriguing",
+                "combined"
+            ):
+                selected_style = "combined"
+
             if topic:
                 result = scripts.generate_script(
                     topic,
-                    selected_duration
+                    selected_duration,
+                    selected_style
                 )
 
         except (ValueError, TypeError):
             selected_duration = 30
+            selected_style = "combined"
 
     return page(
         "Video Scripts",
@@ -472,14 +488,15 @@ def scripts_page():
             <h2>Video Script Generator</h2>
 
             <form method="POST">
-    <input type="hidden" name="csrf_token"
-           value="{{ csrf_token() }}">
+                <input type="hidden" name="csrf_token"
+                       value="{{ csrf_token() }}">
 
-    <label>Video topic</label>
+                <label>Video topic</label>
 
                 <input
                     name="topic"
                     placeholder="Enter video topic"
+                    value="{{ request.form.get('topic', '') }}"
                     required
                 >
 
@@ -502,6 +519,30 @@ def scripts_page():
                     </option>
                 </select>
 
+                <label>Script style</label>
+
+                <select name="style">
+                    <option value="practical"
+                    {% if selected_style == "practical" %}selected{% endif %}>
+                        Practical — useful tips
+                    </option>
+
+                    <option value="motivational"
+                    {% if selected_style == "motivational" %}selected{% endif %}>
+                        Motivational — inspiration
+                    </option>
+
+                    <option value="intriguing"
+                    {% if selected_style == "intriguing" %}selected{% endif %}>
+                        Intriguing — curiosity
+                    </option>
+
+                    <option value="combined"
+                    {% if selected_style == "combined" %}selected{% endif %}>
+                        Combined — mixed style
+                    </option>
+                </select>
+
                 <button class="button">Generate Script</button>
             </form>
         </div>
@@ -513,6 +554,11 @@ def scripts_page():
             <p>
                 <strong>Duration:</strong>
                 {{ result.duration_seconds }} seconds
+            </p>
+
+            <p>
+                <strong>Style:</strong>
+                {{ result.style_name }}
             </p>
 
             <p><strong>HOOK:</strong><br>{{ result.hook }}</p>
@@ -532,8 +578,10 @@ def scripts_page():
         {% endif %}
         """,
         result=result,
-        selected_duration=selected_duration
+        selected_duration=selected_duration,
+        selected_style=selected_style
     )
+
 
 
 # ==================================================
