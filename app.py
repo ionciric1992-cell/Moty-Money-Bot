@@ -472,7 +472,10 @@ def scripts_page():
             <h2>Video Script Generator</h2>
 
             <form method="POST">
-                <label>Video topic</label>
+    <input type="hidden" name="csrf_token"
+           value="{{ csrf_token() }}">
+
+    <label>Video topic</label>
 
                 <input
                     name="topic"
