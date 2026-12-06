@@ -482,7 +482,10 @@ def scripts_page():
             </p>
 
             <p><strong>HOOK:</strong><br>{{ result.hook }}</p>
-            <p><strong>BODY:</strong><br>{{ result.body }}</p>
+            <p>
+    <strong>BODY:</strong><br>
+    <span style="white-space: pre-line;">{{ result.body }}</span>
+</p>
             <p><strong>CTA:</strong><br>{{ result.cta }}</p>
 
             <p>
