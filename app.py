@@ -24,6 +24,7 @@ import scripts
 import analytics
 import accounts
 import video_upload
+import ai_video
 from auth import register_auth
 
 
@@ -55,7 +56,6 @@ TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/"
 AUTHORIZE_URL = "https://www.tiktok.com/v2/auth/authorize/"
 PROFILE_URL = "https://open.tiktokapis.com/v2/user/info/"
 
-# Initialize persistent upload storage.
 video_upload.initialize_upload_directory()
 
 
@@ -279,6 +279,11 @@ td, th {
     border-radius: 8px;
     background: #374151;
     margin: 10px 0;
+}
+.analysis {
+    white-space: pre-wrap;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
 }
 </style>
 </head>
@@ -691,6 +696,10 @@ def video_studio():
                 Your files are stored in Railway persistent storage.
             </p>
 
+            <p>
+                AI video analysis is available for MP4, MOV and WEBM files.
+            </p>
+
             <form method="POST" enctype="multipart/form-data">
                 <input type="hidden" name="csrf_token"
                        value="{{ csrf_token() }}">
@@ -735,6 +744,21 @@ def video_studio():
                         Size: {{ (file.size / 1024 / 1024)|round(2) }} MB
                     </p>
 
+                    {% if file.extension in [".mp4", ".mov", ".webm"] %}
+                    <form method="POST" action="/video-studio/analyze">
+                        <input type="hidden" name="csrf_token"
+                               value="{{ csrf_token() }}">
+
+                        <input type="hidden"
+                               name="filename"
+                               value="{{ file.filename }}">
+
+                        <button class="button" type="submit">
+                            Analyze with AI
+                        </button>
+                    </form>
+                    {% endif %}
+
                     <form method="POST"
                           action="/video-studio/delete">
 
@@ -759,6 +783,77 @@ def video_studio():
         files=files,
         messages=messages
     )
+
+
+# ==================================================
+# VIDEO STUDIO — AI VIDEO ANALYSIS
+# ==================================================
+
+@app.route("/video-studio/analyze", methods=["POST"])
+def analyze_video_page():
+    filename = request.form.get("filename", "").strip()
+
+    if not filename:
+        flash("No video was selected.", "error")
+        return redirect("/video-studio")
+
+    try:
+        result = ai_video.analyze_video(filename)
+
+        return page(
+            "AI Video Analysis",
+            """
+            <div class="card">
+                <h2>AI Video Analysis</h2>
+
+                <p>
+                    <strong>File:</strong>
+                    {{ result.filename }}
+                </p>
+
+                <p>
+                    <strong>Duration:</strong>
+                    {{ result.duration_seconds }} seconds
+                </p>
+
+                <p>
+                    <strong>Frames analyzed:</strong>
+                    {{ result.frames_analyzed }}
+                </p>
+
+                <p>
+                    <strong>AI model:</strong>
+                    {{ result.model }}
+                </p>
+            </div>
+
+            <div class="card">
+                <h2>Analysis Report</h2>
+
+                <div class="analysis">{{ result.analysis }}</div>
+            </div>
+
+            <div class="card">
+                <a class="button" href="/video-studio">
+                    Back to Video Studio
+                </a>
+            </div>
+            """,
+            result=result
+        )
+
+    except ValueError as error:
+        app.logger.warning("AI video analysis validation error: %s", error)
+        flash(str(error), "error")
+        return redirect("/video-studio")
+
+    except Exception:
+        app.logger.exception("AI video analysis failed")
+        flash(
+            "AI analysis failed. Check Railway deployment logs and OpenAI API configuration.",
+            "error"
+        )
+        return redirect("/video-studio")
 
 
 @app.route("/video-studio/delete", methods=["POST"])
