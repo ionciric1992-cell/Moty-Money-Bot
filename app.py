@@ -26,13 +26,12 @@ import accounts
 from auth import register_auth
 
 
-
 # ==================================================
 # APPLICATION CONFIGURATION
 # ==================================================
 
 app = Flask(__name__)
-register_auth(app)
+
 app.secret_key = os.getenv("FLASK_SECRET_KEY", "")
 
 app.config.update(
@@ -40,6 +39,8 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
 )
+
+register_auth(app)
 
 CLIENT_KEY = os.getenv("TIKTOK_CLIENT_KEY", "")
 CLIENT_SECRET = os.getenv("TIKTOK_CLIENT_SECRET", "")
@@ -288,6 +289,7 @@ td, th {
 <a href="/login">TikTok Login</a>
 <a href="/token-status">Token Status</a>
 <a href="/tiktok-profile">TikTok Profile</a>
+<a href="/app-logout">Log out</a>
 </nav>
 
 {{ content|safe }}
@@ -386,6 +388,9 @@ def ideas_page():
             <h2>Content Ideas</h2>
 
             <form method="POST">
+                <input type="hidden" name="csrf_token"
+                       value="{{ csrf_token() }}">
+
                 <label>Category</label>
 
                 <select name="category">
@@ -452,6 +457,9 @@ def scripts_page():
             <h2>Video Script Generator</h2>
 
             <form method="POST">
+                <input type="hidden" name="csrf_token"
+                       value="{{ csrf_token() }}">
+
                 <label>Video topic</label>
 
                 <input
@@ -533,6 +541,9 @@ def accounts_page():
             <h2>Add TikTok Account</h2>
 
             <form method="POST">
+                <input type="hidden" name="csrf_token"
+                       value="{{ csrf_token() }}">
+
                 <label>Username</label>
                 <input name="username" placeholder="@username" required>
 
@@ -620,6 +631,9 @@ def analytics_page():
             <h2>Record Video Statistics</h2>
 
             <form method="POST">
+                <input type="hidden" name="csrf_token"
+                       value="{{ csrf_token() }}">
+
                 <label>TikTok username</label>
                 <input name="username" placeholder="@username" required>
 
@@ -970,6 +984,9 @@ def token_status():
 
             {% if connected %}
             <form method="POST" action="/refresh-token">
+                <input type="hidden" name="csrf_token"
+                       value="{{ csrf_token() }}">
+
                 <button class="button">Refresh TikTok Token</button>
             </form>
 
@@ -1013,4 +1030,3 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=int(os.getenv("PORT", "5000")),
     )
-k
