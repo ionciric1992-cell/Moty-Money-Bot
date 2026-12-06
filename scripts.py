@@ -203,7 +203,6 @@ CONTENT_PROFILES = {
 }
 
 
-
 def detect_profile(topic):
     text = topic.lower()
 
@@ -235,6 +234,73 @@ SCRIPT_STYLES = {
     "intriguing": "Intriguing",
     "combined": "Combined",
 }
+
+
+def build_storyboard(topic, duration, hook, problem, steps, cta):
+    scenes = [
+        {
+            "title": "HOOK",
+            "voiceover": hook,
+            "visual": f"Show an attention-grabbing shot related to {topic}.",
+            "screen_text": "STOP SCROLLING",
+            "transition": "Quick cut"
+        },
+        {
+            "title": "THE PROBLEM",
+            "voiceover": problem,
+            "visual": f"Show a person experiencing a problem related to {topic}.",
+            "screen_text": "THE PROBLEM",
+            "transition": "Smooth cut"
+        },
+        {
+            "title": "STEP 1",
+            "voiceover": steps[0],
+            "visual": f"Show a practical demonstration of: {steps[0]}",
+            "screen_text": "STEP 1",
+            "transition": "Quick cut"
+        },
+        {
+            "title": "STEP 2",
+            "voiceover": steps[1],
+            "visual": f"Show a practical demonstration of: {steps[1]}",
+            "screen_text": "STEP 2",
+            "transition": "Quick cut"
+        },
+        {
+            "title": "STEP 3",
+            "voiceover": steps[2],
+            "visual": f"Show a practical demonstration of: {steps[2]}",
+            "screen_text": "STEP 3",
+            "transition": "Smooth cut"
+        },
+        {
+            "title": "CALL TO ACTION",
+            "voiceover": cta,
+            "visual": "Show the creator speaking directly to the camera.",
+            "screen_text": "FOLLOW FOR MORE",
+            "transition": "End screen"
+        }
+    ]
+
+    scene_duration = duration / len(scenes)
+    storyboard = []
+
+    for index, scene in enumerate(scenes):
+        start_time = round(index * scene_duration)
+        end_time = round((index + 1) * scene_duration)
+
+        storyboard.append({
+            "scene": index + 1,
+            "title": scene["title"],
+            "start_time": start_time,
+            "end_time": end_time,
+            "voiceover": scene["voiceover"],
+            "visual": scene["visual"],
+            "screen_text": scene["screen_text"],
+            "transition": scene["transition"]
+        })
+
+    return storyboard
 
 
 def generate_script(topic="Motivation", duration=30, style="combined"):
@@ -279,7 +345,7 @@ def generate_script(topic="Motivation", duration=30, style="combined"):
         hook = random.choice([
             f"Your progress with {topic} starts with one decision.",
             f"Do not wait for the perfect moment to improve {topic}.",
-            f"Small actions today can change your future."
+            "Small actions today can change your future."
         ])
 
         explanations = [
@@ -308,7 +374,7 @@ def generate_script(topic="Motivation", duration=30, style="combined"):
     else:
         hook = random.choice([
             f"Want to improve {topic}? Start with these three steps.",
-            f"One overlooked mistake could be holding you back.",
+            "One overlooked mistake could be holding you back.",
             f"Here is a simple way to make progress with {topic}."
         ])
 
@@ -365,6 +431,15 @@ def generate_script(topic="Motivation", duration=30, style="combined"):
             f"{ending}"
         )
 
+    storyboard = build_storyboard(
+        topic,
+        duration,
+        hook,
+        problem,
+        steps,
+        cta
+    )
+
     return {
         "topic": topic,
         "duration_seconds": duration,
@@ -373,10 +448,9 @@ def generate_script(topic="Motivation", duration=30, style="combined"):
         "hook": hook,
         "body": body,
         "cta": cta,
-        "hashtags": make_hashtags(topic, profile)
+        "hashtags": make_hashtags(topic, profile),
+        "storyboard": storyboard
     }
-
-
 
 
 def print_script(script):
@@ -387,6 +461,18 @@ def print_script(script):
     print(f"\nBODY:\n{script['body']}")
     print(f"\nCTA:\n{script['cta']}")
     print(f"\nHASHTAGS:\n{' '.join(script['hashtags'])}")
+
+    print("\n--- VIDEO STORYBOARD ---")
+
+    for scene in script["storyboard"]:
+        print(
+            f"\nScene {scene['scene']}: {scene['title']} "
+            f"({scene['start_time']}-{scene['end_time']} sec)"
+        )
+        print(f"Voiceover: {scene['voiceover']}")
+        print(f"Visual: {scene['visual']}")
+        print(f"Screen text: {scene['screen_text']}")
+        print(f"Transition: {scene['transition']}")
 
 
 if __name__ == "__main__":
