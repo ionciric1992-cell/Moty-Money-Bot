@@ -23,6 +23,7 @@ import ideas
 import scripts
 import analytics
 import accounts
+import video_upload
 from auth import register_auth
 
 
@@ -38,6 +39,7 @@ app.config.update(
     SESSION_COOKIE_SECURE=True,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
+    MAX_CONTENT_LENGTH=450 * 1024 * 1024,
 )
 
 register_auth(app)
@@ -53,14 +55,15 @@ TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/"
 AUTHORIZE_URL = "https://www.tiktok.com/v2/auth/authorize/"
 PROFILE_URL = "https://open.tiktokapis.com/v2/user/info/"
 
+# Initialize persistent upload storage.
+video_upload.initialize_upload_directory()
+
 
 # ==================================================
 # TOKEN STORAGE
 # ==================================================
 
 def load_tokens():
-    """Load TikTok tokens from persistent storage."""
-
     if not TOKEN_FILE.exists():
         return {}
 
@@ -76,8 +79,6 @@ def load_tokens():
 
 
 def save_tokens(token_data):
-    """Save TikTok tokens to Railway persistent volume."""
-
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     existing = load_tokens()
@@ -124,8 +125,6 @@ def save_tokens(token_data):
 
 
 def token_is_valid():
-    """Check whether the saved access token is still valid."""
-
     tokens = load_tokens()
 
     if not tokens.get("access_token"):
@@ -139,8 +138,6 @@ def token_is_valid():
 # ==================================================
 
 def refresh_tiktok_token():
-    """Refresh the saved TikTok access token."""
-
     tokens = load_tokens()
     refresh_token = tokens.get("refresh_token")
 
@@ -182,7 +179,6 @@ def refresh_tiktok_token():
             return False, "TikTok token refresh failed."
 
         save_tokens(result)
-
         return True, "TikTok token refreshed and saved."
 
     except (requests.RequestException, ValueError, OSError):
@@ -272,6 +268,18 @@ td, th {
     object-fit: cover;
     border-radius: 50%;
 }
+.file-item {
+    background: #111827;
+    padding: 14px;
+    border-radius: 9px;
+    margin: 12px 0;
+}
+.message {
+    padding: 10px;
+    border-radius: 8px;
+    background: #374151;
+    margin: 10px 0;
+}
 </style>
 </head>
 
@@ -284,6 +292,7 @@ td, th {
 <a href="/">Home</a>
 <a href="/ideas">Ideas</a>
 <a href="/scripts">Scripts</a>
+<a href="/video-studio">Video Studio</a>
 <a href="/accounts">Accounts</a>
 <a href="/analytics">Analytics</a>
 <a href="/login">TikTok Login</a>
@@ -346,7 +355,7 @@ def home():
             <h3>Choose a function</h3>
             <p>
                 Generate content ideas, prepare video scripts,
-                manage accounts and record video statistics.
+                upload media, manage accounts and record statistics.
             </p>
         </div>
         """,
@@ -421,7 +430,6 @@ def ideas_page():
         {% if result %}
         <div class="card">
             <h3>Your ideas</h3>
-
             <ol>
                 {% for idea in result %}
                 <li>{{ idea }}</li>
@@ -439,7 +447,6 @@ def ideas_page():
 # ==================================================
 # VIDEO SCRIPTS
 # ==================================================
-
 
 @app.route("/scripts", methods=["GET", "POST"])
 def scripts_page():
@@ -579,19 +586,9 @@ def scripts_page():
         <div class="card">
             <h2>Video Storyboard</h2>
 
-            <p class="small">
-                Scene-by-scene filming plan for your video.
-            </p>
-
             {% if result.storyboard %}
                 {% for scene in result.storyboard %}
-                <div style="
-                    background: #111827;
-                    padding: 15px;
-                    border-radius: 9px;
-                    margin: 14px 0;
-                    border-left: 4px solid #a78bfa;
-                ">
+                <div class="file-item">
                     <h3>
                         Scene {{ scene.scene }}:
                         {{ scene.title }}
@@ -624,7 +621,7 @@ def scripts_page():
                 </div>
                 {% endfor %}
             {% else %}
-                <p>Storyboard is not available for this script.</p>
+                <p>Storyboard is not available.</p>
             {% endif %}
         </div>
         {% endif %}
@@ -635,6 +632,145 @@ def scripts_page():
     )
 
 
+# ==================================================
+# VIDEO STUDIO — UPLOAD AND MANAGE MEDIA
+# ==================================================
+
+@app.route("/video-studio", methods=["GET", "POST"])
+def video_studio():
+    if request.method == "POST":
+        uploaded_files = request.files.getlist("media_files")
+
+        if len(uploaded_files) > 5:
+            flash("Maximum 5 files per upload batch.", "error")
+            return redirect("/video-studio")
+
+        saved_count = 0
+        errors = []
+
+        for file in uploaded_files:
+            if not file or not file.filename:
+                continue
+
+            try:
+                video_upload.save_upload(file)
+                saved_count += 1
+
+            except ValueError as error:
+                errors.append(str(error))
+
+            except OSError:
+                app.logger.exception("Media upload storage error")
+                errors.append("Storage error. Please try again.")
+
+        if saved_count:
+            flash(
+                f"Successfully uploaded {saved_count} file(s).",
+                "success"
+            )
+
+        for error in errors:
+            flash(error, "error")
+
+        if not saved_count and not errors:
+            flash("Please select at least one file.", "error")
+
+        return redirect("/video-studio")
+
+    files = video_upload.list_uploads()
+    messages = get_flashed_messages(with_categories=True)
+
+    return page(
+        "Video Studio",
+        """
+        <div class="card">
+            <h2>Video Studio</h2>
+
+            <p>
+                Upload ready-made videos and photos.
+                Your files are stored in Railway persistent storage.
+            </p>
+
+            <form method="POST" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token"
+                       value="{{ csrf_token() }}">
+
+                <label>Select videos or photos</label>
+
+                <input
+                    type="file"
+                    name="media_files"
+                    accept=".jpg,.jpeg,.png,.webp,.mp4,.mov,.webm"
+                    multiple
+                    required
+                >
+
+                <p class="small">
+                    Maximum 5 files per batch.
+                    Maximum 200 MB per file.
+                </p>
+
+                <button class="button" type="submit">
+                    Upload Files
+                </button>
+            </form>
+
+            {% for category, message in messages %}
+            <p class="message">{{ message }}</p>
+            {% endfor %}
+        </div>
+
+        <div class="card">
+            <h2>Uploaded Media</h2>
+
+            {% if files %}
+                {% for file in files %}
+                <div class="file-item">
+                    <p>
+                        <strong>{{ file.filename }}</strong>
+                    </p>
+
+                    <p class="small">
+                        Format: {{ file.extension }} |
+                        Size: {{ (file.size / 1024 / 1024)|round(2) }} MB
+                    </p>
+
+                    <form method="POST"
+                          action="/video-studio/delete">
+
+                        <input type="hidden" name="csrf_token"
+                               value="{{ csrf_token() }}">
+
+                        <input type="hidden"
+                               name="filename"
+                               value="{{ file.filename }}">
+
+                        <button class="button" type="submit">
+                            Delete
+                        </button>
+                    </form>
+                </div>
+                {% endfor %}
+            {% else %}
+                <p>No videos or photos uploaded yet.</p>
+            {% endif %}
+        </div>
+        """,
+        files=files,
+        messages=messages
+    )
+
+
+@app.route("/video-studio/delete", methods=["POST"])
+def delete_video_upload():
+    filename = request.form.get("filename", "")
+
+    if video_upload.delete_upload(filename):
+        flash("File deleted successfully.", "success")
+    else:
+        flash("Could not delete this file.", "error")
+
+    return redirect("/video-studio")
 
 
 # ==================================================
@@ -689,7 +825,7 @@ def accounts_page():
                 <input name="username" placeholder="@username" required>
 
                 <label>Niche</label>
-                <input name="niche" placeholder="Motivation" required>
+                <input name="niche" placeholder="Fashion / Lifestyle" required>
 
                 <label>Goal</label>
                 <input name="goal" placeholder="Grow audience" required>
@@ -797,7 +933,7 @@ def analytics_page():
             </form>
 
             {% for category, message in messages %}
-            <p>{{ message }}</p>
+            <p class="message">{{ message }}</p>
             {% endfor %}
         </div>
 
@@ -1160,6 +1296,18 @@ def refresh_token_page():
     flash(message, "success" if success else "error")
 
     return redirect("/token-status")
+
+
+# ==================================================
+# FILE SIZE ERROR
+# ==================================================
+
+@app.errorhandler(413)
+def file_too_large(error):
+    return (
+        "Upload is too large. Please use files within the allowed size.",
+        413
+    )
 
 
 # ==================================================
