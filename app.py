@@ -443,12 +443,27 @@ def ideas_page():
 @app.route("/scripts", methods=["GET", "POST"])
 def scripts_page():
     result = None
+    selected_duration = 30
 
     if request.method == "POST":
         topic = request.form.get("topic", "").strip()
 
-        if topic:
-            result = scripts.generate_script(topic)
+        try:
+            selected_duration = int(
+                request.form.get("duration", "30")
+            )
+
+            if selected_duration not in (30, 45, 60):
+                selected_duration = 30
+
+            if topic:
+                result = scripts.generate_script(
+                    topic,
+                    selected_duration
+                )
+
+        except (ValueError, TypeError):
+            selected_duration = 30
 
     return page(
         "Video Scripts",
@@ -457,9 +472,6 @@ def scripts_page():
             <h2>Video Script Generator</h2>
 
             <form method="POST">
-                <input type="hidden" name="csrf_token"
-                       value="{{ csrf_token() }}">
-
                 <label>Video topic</label>
 
                 <input
@@ -467,6 +479,25 @@ def scripts_page():
                     placeholder="Enter video topic"
                     required
                 >
+
+                <label>Video duration</label>
+
+                <select name="duration">
+                    <option value="30"
+                    {% if selected_duration == 30 %}selected{% endif %}>
+                        30 seconds
+                    </option>
+
+                    <option value="45"
+                    {% if selected_duration == 45 %}selected{% endif %}>
+                        45 seconds
+                    </option>
+
+                    <option value="60"
+                    {% if selected_duration == 60 %}selected{% endif %}>
+                        60 seconds
+                    </option>
+                </select>
 
                 <button class="button">Generate Script</button>
             </form>
@@ -482,10 +513,12 @@ def scripts_page():
             </p>
 
             <p><strong>HOOK:</strong><br>{{ result.hook }}</p>
+
             <p>
-    <strong>BODY:</strong><br>
-    <span style="white-space: pre-line;">{{ result.body }}</span>
-</p>
+                <strong>BODY:</strong><br>
+                <span style="white-space: pre-line;">{{ result.body }}</span>
+            </p>
+
             <p><strong>CTA:</strong><br>{{ result.cta }}</p>
 
             <p>
@@ -495,7 +528,8 @@ def scripts_page():
         </div>
         {% endif %}
         """,
-        result=result
+        result=result,
+        selected_duration=selected_duration
     )
 
 
