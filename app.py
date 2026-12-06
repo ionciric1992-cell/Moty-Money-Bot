@@ -23,6 +23,8 @@ import ideas
 import scripts
 import analytics
 import accounts
+from auth import register_auth
+
 
 
 # ==================================================
@@ -30,7 +32,7 @@ import accounts
 # ==================================================
 
 app = Flask(__name__)
-
+register_auth(app)
 app.secret_key = os.getenv("FLASK_SECRET_KEY", "")
 
 app.config.update(
