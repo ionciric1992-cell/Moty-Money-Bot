@@ -228,11 +228,14 @@ def make_hashtags(topic, profile):
     return list(dict.fromkeys(tags))[:5]
 
 
-def generate_script(topic="Motivation"):
+def generate_script(topic="Motivation", duration=30):
     topic = str(topic).strip()
 
     if not topic:
         topic = "Motivation"
+
+    if duration not in (30, 45, 60):
+        duration = 30
 
     profile_name, profile = detect_profile(topic)
 
@@ -241,25 +244,58 @@ def generate_script(topic="Motivation"):
     steps = random.choice(profile["advice"])
     cta = random.choice(profile["ctas"])
 
-    body = (
-        f"Let's talk about: {topic}\n\n"
-        f"THE PROBLEM:\n"
-        f"{problem}\n\n"
-        f"THREE PRACTICAL STEPS:\n\n"
-        f"1. {steps[0]}\n\n"
-        f"2. {steps[1]}\n\n"
-        f"3. {steps[2]}\n\n"
-        f"Remember: start small and stay consistent."
-    )
+    if duration == 30:
+        body = (
+            f"Let's talk about: {topic}\n\n"
+            f"THE PROBLEM:\n{problem}\n\n"
+            f"THREE PRACTICAL STEPS:\n\n"
+            f"1. {steps[0]}\n\n"
+            f"2. {steps[1]}\n\n"
+            f"3. {steps[2]}\n\n"
+            f"Start today and stay consistent."
+        )
+
+    elif duration == 45:
+        body = (
+            f"Let's talk about: {topic}\n\n"
+            f"THE PROBLEM:\n{problem}\n\n"
+            f"THREE PRACTICAL STEPS:\n\n"
+            f"1. {steps[0]}\n"
+            f"This helps you understand where to begin.\n\n"
+            f"2. {steps[1]}\n"
+            f"Make this a regular part of your routine.\n\n"
+            f"3. {steps[2]}\n"
+            f"Small improvements can make a difference over time.\n\n"
+            f"Start with one step today and keep going."
+        )
+
+    else:
+        body = (
+            f"Let's talk about: {topic}\n\n"
+            f"THE PROBLEM:\n{problem}\n\n"
+            f"THREE PRACTICAL STEPS:\n\n"
+            f"1. {steps[0]}\n"
+            f"Think about how you can apply this in your daily life. "
+            f"Choose one small action and begin today.\n\n"
+            f"2. {steps[1]}\n"
+            f"Do not try to change everything at once. "
+            f"Build a routine that you can realistically maintain.\n\n"
+            f"3. {steps[2]}\n"
+            f"Check your progress regularly. Learn from mistakes "
+            f"and adjust your approach when necessary.\n\n"
+            f"The important thing is to take action, remain patient "
+            f"and keep improving one step at a time."
+        )
 
     return {
         "topic": topic,
-        "duration_seconds": 35,
+        "duration_seconds": duration,
         "hook": hook,
         "body": body,
         "cta": cta,
         "hashtags": make_hashtags(topic, profile)
     }
+
 
 
 def print_script(script):
