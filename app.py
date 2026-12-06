@@ -549,6 +549,8 @@ def scripts_page():
 
         {% if result %}
         <div class="card">
+            <h2>Generated Video Script</h2>
+
             <h3>{{ result.topic }}</h3>
 
             <p>
@@ -561,19 +563,69 @@ def scripts_page():
                 {{ result.style_name }}
             </p>
 
-            <p><strong>HOOK:</strong><br>{{ result.hook }}</p>
+            <p><strong>HOOK:</strong></p>
+            <p>{{ result.hook }}</p>
 
-            <p>
-                <strong>BODY:</strong><br>
-                <span style="white-space: pre-line;">{{ result.body }}</span>
+            <p><strong>BODY:</strong></p>
+            <div style="white-space: pre-line;">{{ result.body }}</div>
+
+            <p><strong>CALL TO ACTION:</strong></p>
+            <p>{{ result.cta }}</p>
+
+            <p><strong>HASHTAGS:</strong></p>
+            <p>{{ result.hashtags|join(" ") }}</p>
+        </div>
+
+        <div class="card">
+            <h2>Video Storyboard</h2>
+
+            <p class="small">
+                Scene-by-scene filming plan for your video.
             </p>
 
-            <p><strong>CTA:</strong><br>{{ result.cta }}</p>
+            {% if result.storyboard %}
+                {% for scene in result.storyboard %}
+                <div style="
+                    background: #111827;
+                    padding: 15px;
+                    border-radius: 9px;
+                    margin: 14px 0;
+                    border-left: 4px solid #a78bfa;
+                ">
+                    <h3>
+                        Scene {{ scene.scene }}:
+                        {{ scene.title }}
+                    </h3>
 
-            <p>
-                <strong>HASHTAGS:</strong><br>
-                {{ result.hashtags|join(" ") }}
-            </p>
+                    <p>
+                        <strong>Time:</strong>
+                        {{ scene.start_time }}–{{ scene.end_time }} sec
+                    </p>
+
+                    <p>
+                        <strong>Voiceover:</strong><br>
+                        {{ scene.voiceover }}
+                    </p>
+
+                    <p>
+                        <strong>Visual direction:</strong><br>
+                        {{ scene.visual }}
+                    </p>
+
+                    <p>
+                        <strong>On-screen text:</strong><br>
+                        {{ scene.screen_text }}
+                    </p>
+
+                    <p>
+                        <strong>Transition:</strong><br>
+                        {{ scene.transition }}
+                    </p>
+                </div>
+                {% endfor %}
+            {% else %}
+                <p>Storyboard is not available for this script.</p>
+            {% endif %}
         </div>
         {% endif %}
         """,
@@ -581,6 +633,7 @@ def scripts_page():
         selected_duration=selected_duration,
         selected_style=selected_style
     )
+
 
 
 
