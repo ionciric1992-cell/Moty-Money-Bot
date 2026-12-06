@@ -1,88 +1,89 @@
+
 import random
 
 CONTENT_CATEGORIES = [
-    "Motivation",
-    "Discipline",
-    "Money mindset",
-    "Success habits",
-    "Personal growth",
-    "Confidence",
-    "Financial freedom",
-    "Daily motivation",
-    "Overcoming failure",
-    "Productivity",
+    "Fashion",
+    "Outfit Inspiration",
+    "Casual Style",
+    "Street Style",
+    "Daily Looks",
+    "Beauty and Style",
+    "Lifestyle",
+    "Fashion Trends",
+    "Elegant Style",
+    "Accessories",
 ]
 
 IDEAS = {
-    "Motivation": [
-        "Why you must never give up",
-        "The power of starting today",
-        "Stop waiting for the perfect moment",
-        "Your future depends on today's actions",
-        "How to keep going when life gets hard",
+    "Fashion": [
+        "Simple outfits that look elegant",
+        "How to create a stylish everyday look",
+        "Fashion details that make an outfit stand out",
+        "How to combine basic clothing pieces",
+        "Timeless fashion ideas",
     ],
-    "Discipline": [
-        "Discipline beats motivation",
-        "How to build strong habits",
-        "Stop making excuses",
-        "Small actions create big results",
-        "Consistency is more important than perfection",
+    "Outfit Inspiration": [
+        "One outfit for a casual day",
+        "How to style jeans in different ways",
+        "A simple outfit with a stylish touch",
+        "Everyday outfit inspiration",
+        "How to create a balanced look",
     ],
-    "Money mindset": [
-        "Why your mindset affects your money",
-        "5 habits that keep people financially stuck",
-        "Think long term, not short term",
-        "Learn to control spending",
-        "Building wealth starts with discipline",
+    "Casual Style": [
+        "Comfortable clothes that look stylish",
+        "Casual outfits for everyday life",
+        "How to make simple clothes look fashionable",
+        "Relaxed style inspiration",
+        "Everyday looks with jeans",
     ],
-    "Success habits": [
-        "Morning habits that change your life",
-        "How successful people use their time",
-        "Stop wasting your energy",
-        "The importance of consistency",
-        "Focus on your goals every day",
+    "Street Style": [
+        "Street style outfit inspiration",
+        "Simple urban fashion looks",
+        "How to create a modern streetwear look",
+        "Everyday street fashion",
+        "Casual street style ideas",
     ],
-    "Personal growth": [
-        "Become better than yesterday",
-        "Learn from your mistakes",
-        "Why growth requires discomfort",
-        "Stop comparing yourself to others",
-        "Change begins with small steps",
+    "Daily Looks": [
+        "A look for today",
+        "Simple daily outfit inspiration",
+        "What makes an everyday outfit attractive",
+        "A comfortable look for a busy day",
+        "Everyday fashion details",
     ],
-    "Confidence": [
-        "Believe in yourself when nobody else does",
-        "How to stop doubting yourself",
-        "Your value is not defined by others",
-        "Build confidence through action",
-        "Stop asking for permission to succeed",
+    "Beauty and Style": [
+        "Small details that complete an outfit",
+        "How accessories change a look",
+        "Simple ways to look polished",
+        "Style and confidence",
+        "The beauty of a simple look",
     ],
-    "Financial freedom": [
-        "Financial freedom starts with discipline",
-        "Why saving money matters",
-        "Build skills before chasing money",
-        "Think about your future",
-        "Avoid unnecessary expenses",
+    "Lifestyle": [
+        "Little moments of everyday life",
+        "Simple lifestyle inspiration",
+        "Everyday elegance",
+        "A beautiful and relaxed day",
+        "Finding your personal style",
     ],
-    "Daily motivation": [
-        "One message you need to hear today",
-        "Never quit on yourself",
-        "Your time is valuable",
-        "Take action today",
-        "You are stronger than your excuses",
+    "Fashion Trends": [
+        "Fashion trends worth exploring",
+        "Modern outfit inspiration",
+        "How to adapt trends to your style",
+        "Fashion details to notice",
+        "Current casual style ideas",
     ],
-    "Overcoming failure": [
-        "Failure is part of success",
-        "Learn to get back up",
-        "Turn mistakes into lessons",
-        "Don't let one failure define you",
-        "Keep moving forward",
+    "Elegant Style": [
+        "Simple elegance in everyday outfits",
+        "How to create an elegant look",
+        "Less is more in fashion",
+        "Classic pieces for a polished outfit",
+        "Elegant details that matter",
     ],
-    "Productivity": [
-        "Focus on one important task",
-        "Stop procrastinating",
-        "Protect your time",
-        "How to work smarter",
-        "Remove distractions from your life",
+    "Accessories": [
+        "Accessories that transform an outfit",
+        "How to choose accessories",
+        "Simple details that make a difference",
+        "Matching accessories with everyday clothes",
+        "Finishing touches for a stylish look",
     ],
 }
 
@@ -94,12 +95,17 @@ def generate_ideas(count=5, category=None):
     if category and category in IDEAS:
         pool = IDEAS[category]
     else:
-        pool = [idea for ideas in IDEAS.values() for idea in ideas]
+        pool = [
+            idea
+            for category_ideas in IDEAS.values()
+            for idea in category_ideas
+        ]
 
     if count <= len(pool):
         return random.sample(pool, count)
 
     result = []
+
     while len(result) < count:
         result.extend(random.sample(pool, len(pool)))
 
