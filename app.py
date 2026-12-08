@@ -1,8 +1,8 @@
-
 import os
 import json
 import time
 import secrets
+import subprocess
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -15,6 +15,7 @@ from flask import (
     render_template_string,
     flash,
     get_flashed_messages,
+    send_file,
 )
 from markupsafe import Markup
 
@@ -25,6 +26,7 @@ import analytics
 import accounts
 import video_upload
 import ai_video
+import video_editor
 from auth import register_auth
 
 
@@ -33,7 +35,6 @@ from auth import register_auth
 # ==================================================
 
 app = Flask(__name__)
-
 app.secret_key = os.getenv("FLASK_SECRET_KEY", "")
 
 app.config.update(
@@ -57,6 +58,7 @@ AUTHORIZE_URL = "https://www.tiktok.com/v2/auth/authorize/"
 PROFILE_URL = "https://open.tiktokapis.com/v2/user/info/"
 
 video_upload.initialize_upload_directory()
+video_editor.initialize_editor()
 
 
 # ==================================================
@@ -70,9 +72,7 @@ def load_tokens():
     try:
         with open(TOKEN_FILE, "r", encoding="utf-8") as file:
             data = json.load(file)
-
         return data if isinstance(data, dict) else {}
-
     except (OSError, json.JSONDecodeError):
         app.logger.exception("Could not read token file")
         return {}
@@ -80,26 +80,17 @@ def load_tokens():
 
 def save_tokens(token_data):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-
     existing = load_tokens()
 
     saved = {
         "access_token": token_data.get(
-            "access_token",
-            existing.get("access_token")
+            "access_token", existing.get("access_token")
         ),
         "refresh_token": token_data.get(
-            "refresh_token",
-            existing.get("refresh_token")
+            "refresh_token", existing.get("refresh_token")
         ),
-        "open_id": token_data.get(
-            "open_id",
-            existing.get("open_id")
-        ),
-        "scope": token_data.get(
-            "scope",
-            existing.get("scope", "")
-        ),
+        "open_id": token_data.get("open_id", existing.get("open_id")),
+        "scope": token_data.get("scope", existing.get("scope", "")),
         "expires_at": (
             int(time.time()) + int(token_data["expires_in"])
             if token_data.get("expires_in")
@@ -114,22 +105,18 @@ def save_tokens(token_data):
     }
 
     temporary_file = DATA_DIR / "tiktok_tokens.tmp"
-
     with open(temporary_file, "w", encoding="utf-8") as file:
         json.dump(saved, file, indent=2)
 
     os.chmod(temporary_file, 0o600)
     os.replace(temporary_file, TOKEN_FILE)
-
     return saved
 
 
 def token_is_valid():
     tokens = load_tokens()
-
     if not tokens.get("access_token"):
         return False
-
     return int(tokens.get("expires_at", 0)) > int(time.time()) + 60
 
 
@@ -148,7 +135,6 @@ def refresh_tiktok_token():
         return False, "TikTok credentials are missing."
 
     refresh_expiry = tokens.get("refresh_expires_at", 0)
-
     if refresh_expiry and int(refresh_expiry) <= int(time.time()):
         return False, "Refresh token has expired. Please log in again."
 
@@ -162,19 +148,16 @@ def refresh_tiktok_token():
     try:
         response = requests.post(
             TOKEN_URL,
-            headers={
-                "Content-Type": "application/x-www-form-urlencoded"
-            },
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
             data=data,
             timeout=30,
         )
-
         result = response.json()
 
         if not response.ok or not result.get("access_token"):
             app.logger.error(
                 "TikTok token refresh failed. HTTP status: %s",
-                response.status_code
+                response.status_code,
             )
             return False, "TikTok token refresh failed."
 
@@ -197,7 +180,6 @@ BASE = """
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} - Moty Money Bot</title>
-
 <style>
 body {
     font-family: Arial, sans-serif;
@@ -206,19 +188,9 @@ body {
     margin: 0;
     padding: 20px;
 }
-.container {
-    max-width: 850px;
-    margin: auto;
-}
-h1 {
-    color: #a78bfa;
-}
-nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin: 20px 0;
-}
+.container { max-width: 850px; margin: auto; }
+h1 { color: #a78bfa; }
+nav { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0; }
 nav a, .button {
     background: #6d28d9;
     color: white;
@@ -247,52 +219,19 @@ input, select {
     background: #111827;
     color: white;
 }
-button {
-    font-size: 15px;
-}
-table {
-    width: 100%;
-    border-collapse: collapse;
-}
-td, th {
-    padding: 9px;
-    border-bottom: 1px solid #4b5563;
-    text-align: left;
-}
-.small {
-    color: #9ca3af;
-}
-.avatar {
-    width: 110px;
-    height: 110px;
-    object-fit: cover;
-    border-radius: 50%;
-}
-.file-item {
-    background: #111827;
-    padding: 14px;
-    border-radius: 9px;
-    margin: 12px 0;
-}
-.message {
-    padding: 10px;
-    border-radius: 8px;
-    background: #374151;
-    margin: 10px 0;
-}
-.analysis {
-    white-space: pre-wrap;
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-}
+button { font-size: 15px; }
+table { width: 100%; border-collapse: collapse; }
+td, th { padding: 9px; border-bottom: 1px solid #4b5563; text-align: left; }
+.small { color: #9ca3af; }
+.avatar { width: 110px; height: 110px; object-fit: cover; border-radius: 50%; }
+.file-item { background: #111827; padding: 14px; border-radius: 9px; margin: 12px 0; }
+.message { padding: 10px; border-radius: 8px; background: #374151; margin: 10px 0; }
+.analysis { white-space: pre-wrap; line-height: 1.6; overflow-wrap: anywhere; }
 </style>
 </head>
-
 <body>
 <div class="container">
-
 <h1>Moty Money Bot</h1>
-
 <nav>
 <a href="/">Home</a>
 <a href="/ideas">Ideas</a>
@@ -305,9 +244,7 @@ td, th {
 <a href="/tiktok-profile">TikTok Profile</a>
 <a href="/app-logout">Log out</a>
 </nav>
-
 {{ content|safe }}
-
 </div>
 </body>
 </html>
@@ -316,11 +253,8 @@ td, th {
 
 def page(title, template, **context):
     content = render_template_string(template, **context)
-
     return render_template_string(
-        BASE,
-        title=title,
-        content=Markup(content)
+        BASE, title=title, content=Markup(content)
     )
 
 
@@ -331,43 +265,30 @@ def page(title, template, **context):
 @app.route("/")
 def home():
     connected = bool(load_tokens().get("access_token"))
-
     return page(
         "Dashboard",
         """
         <div class="card">
             <h2>Welcome to Moty Money Bot</h2>
-
             <p>Content planning and TikTok account management.</p>
-
             <p>Account: {{ username }}</p>
             <p>Ideas per day: {{ ideas_count }}</p>
             <p>Scripts per day: {{ scripts_count }}</p>
-
-            <p>Automatic posting:
-                <strong>DISABLED</strong>
-            </p>
-
-            <p>
-                TikTok connection:
-                <strong>
-                {{ "TOKEN SAVED" if connected else "NOT CONNECTED" }}
-                </strong>
+            <p>Automatic posting: <strong>DISABLED</strong></p>
+            <p>TikTok connection:
+                <strong>{{ "TOKEN SAVED" if connected else "NOT CONNECTED" }}</strong>
             </p>
         </div>
-
         <div class="card">
             <h3>Choose a function</h3>
-            <p>
-                Generate content ideas, prepare video scripts,
-                upload media, manage accounts and record statistics.
-            </p>
+            <p>Generate content ideas, prepare video scripts, upload media,
+            manage accounts and record statistics.</p>
         </div>
         """,
         username=config.TIKTOK_USERNAME,
         ideas_count=config.IDEAS_PER_DAY,
         scripts_count=config.SCRIPTS_PER_DAY,
-        connected=connected
+        connected=connected,
     )
 
 
@@ -382,16 +303,10 @@ def ideas_page():
 
     if request.method == "POST":
         selected_category = request.form.get("category", "")
-
         try:
             count = int(request.form.get("count", "5"))
             count = max(1, min(count, 50))
-
-            result = ideas.generate_ideas(
-                count,
-                selected_category or None
-            )
-
+            result = ideas.generate_ideas(count, selected_category or None)
         except (ValueError, TypeError):
             result = []
 
@@ -400,16 +315,11 @@ def ideas_page():
         """
         <div class="card">
             <h2>Content Ideas</h2>
-
             <form method="POST">
-                <input type="hidden" name="csrf_token"
-                       value="{{ csrf_token() }}">
-
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <label>Category</label>
-
                 <select name="category">
                     <option value="">All categories</option>
-
                     {% for category in categories %}
                     <option value="{{ category }}"
                     {% if category == selected %}selected{% endif %}>
@@ -417,35 +327,21 @@ def ideas_page():
                     </option>
                     {% endfor %}
                 </select>
-
                 <label>Number of ideas</label>
-
-                <input
-                    type="number"
-                    name="count"
-                    value="5"
-                    min="1"
-                    max="50"
-                >
-
+                <input type="number" name="count" value="5" min="1" max="50">
                 <button class="button">Generate Ideas</button>
             </form>
         </div>
-
         {% if result %}
         <div class="card">
             <h3>Your ideas</h3>
-            <ol>
-                {% for idea in result %}
-                <li>{{ idea }}</li>
-                {% endfor %}
-            </ol>
+            <ol>{% for idea in result %}<li>{{ idea }}</li>{% endfor %}</ol>
         </div>
         {% endif %}
         """,
         categories=ideas.get_categories(),
         result=result,
-        selected=selected_category
+        selected=selected_category,
     )
 
 
@@ -461,34 +357,21 @@ def scripts_page():
 
     if request.method == "POST":
         topic = request.form.get("topic", "").strip()
-
         try:
-            selected_duration = int(
-                request.form.get("duration", "30")
-            )
-
+            selected_duration = int(request.form.get("duration", "30"))
             if selected_duration not in (30, 45, 60):
                 selected_duration = 30
 
-            selected_style = request.form.get(
-                "style", "combined"
-            )
-
+            selected_style = request.form.get("style", "combined")
             if selected_style not in (
-                "practical",
-                "motivational",
-                "intriguing",
-                "combined"
+                "practical", "motivational", "intriguing", "combined"
             ):
                 selected_style = "combined"
 
             if topic:
                 result = scripts.generate_script(
-                    topic,
-                    selected_duration,
-                    selected_style
+                    topic, selected_duration, selected_style
                 )
-
         except (ValueError, TypeError):
             selected_duration = 30
             selected_style = "combined"
@@ -498,131 +381,50 @@ def scripts_page():
         """
         <div class="card">
             <h2>Video Script Generator</h2>
-
             <form method="POST">
-                <input type="hidden" name="csrf_token"
-                       value="{{ csrf_token() }}">
-
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <label>Video topic</label>
-
-                <input
-                    name="topic"
-                    placeholder="Enter video topic"
-                    value="{{ request.form.get('topic', '') }}"
-                    required
-                >
-
+                <input name="topic" placeholder="Enter video topic"
+                       value="{{ request.form.get('topic', '') }}" required>
                 <label>Video duration</label>
-
                 <select name="duration">
-                    <option value="30"
-                    {% if selected_duration == 30 %}selected{% endif %}>
-                        30 seconds
-                    </option>
-
-                    <option value="45"
-                    {% if selected_duration == 45 %}selected{% endif %}>
-                        45 seconds
-                    </option>
-
-                    <option value="60"
-                    {% if selected_duration == 60 %}selected{% endif %}>
-                        60 seconds
-                    </option>
+                    <option value="30" {% if selected_duration == 30 %}selected{% endif %}>30 seconds</option>
+                    <option value="45" {% if selected_duration == 45 %}selected{% endif %}>45 seconds</option>
+                    <option value="60" {% if selected_duration == 60 %}selected{% endif %}>60 seconds</option>
                 </select>
-
                 <label>Script style</label>
-
                 <select name="style">
-                    <option value="practical"
-                    {% if selected_style == "practical" %}selected{% endif %}>
-                        Practical — useful tips
-                    </option>
-
-                    <option value="motivational"
-                    {% if selected_style == "motivational" %}selected{% endif %}>
-                        Motivational — inspiration
-                    </option>
-
-                    <option value="intriguing"
-                    {% if selected_style == "intriguing" %}selected{% endif %}>
-                        Intriguing — curiosity
-                    </option>
-
-                    <option value="combined"
-                    {% if selected_style == "combined" %}selected{% endif %}>
-                        Combined — mixed style
-                    </option>
+                    <option value="practical" {% if selected_style == "practical" %}selected{% endif %}>Practical — useful tips</option>
+                    <option value="motivational" {% if selected_style == "motivational" %}selected{% endif %}>Motivational — inspiration</option>
+                    <option value="intriguing" {% if selected_style == "intriguing" %}selected{% endif %}>Intriguing — curiosity</option>
+                    <option value="combined" {% if selected_style == "combined" %}selected{% endif %}>Combined — mixed style</option>
                 </select>
-
                 <button class="button">Generate Script</button>
             </form>
         </div>
-
         {% if result %}
         <div class="card">
             <h2>Generated Video Script</h2>
-
             <h3>{{ result.topic }}</h3>
-
-            <p>
-                <strong>Duration:</strong>
-                {{ result.duration_seconds }} seconds
-            </p>
-
-            <p>
-                <strong>Style:</strong>
-                {{ result.style_name }}
-            </p>
-
-            <p><strong>HOOK:</strong></p>
-            <p>{{ result.hook }}</p>
-
+            <p><strong>Duration:</strong> {{ result.duration_seconds }} seconds</p>
+            <p><strong>Style:</strong> {{ result.style_name }}</p>
+            <p><strong>HOOK:</strong></p><p>{{ result.hook }}</p>
             <p><strong>BODY:</strong></p>
             <div style="white-space: pre-line;">{{ result.body }}</div>
-
-            <p><strong>CALL TO ACTION:</strong></p>
-            <p>{{ result.cta }}</p>
-
-            <p><strong>HASHTAGS:</strong></p>
-            <p>{{ result.hashtags|join(" ") }}</p>
+            <p><strong>CALL TO ACTION:</strong></p><p>{{ result.cta }}</p>
+            <p><strong>HASHTAGS:</strong></p><p>{{ result.hashtags|join(" ") }}</p>
         </div>
-
         <div class="card">
             <h2>Video Storyboard</h2>
-
             {% if result.storyboard %}
                 {% for scene in result.storyboard %}
                 <div class="file-item">
-                    <h3>
-                        Scene {{ scene.scene }}:
-                        {{ scene.title }}
-                    </h3>
-
-                    <p>
-                        <strong>Time:</strong>
-                        {{ scene.start_time }}–{{ scene.end_time }} sec
-                    </p>
-
-                    <p>
-                        <strong>Voiceover:</strong><br>
-                        {{ scene.voiceover }}
-                    </p>
-
-                    <p>
-                        <strong>Visual direction:</strong><br>
-                        {{ scene.visual }}
-                    </p>
-
-                    <p>
-                        <strong>On-screen text:</strong><br>
-                        {{ scene.screen_text }}
-                    </p>
-
-                    <p>
-                        <strong>Transition:</strong><br>
-                        {{ scene.transition }}
-                    </p>
+                    <h3>Scene {{ scene.scene }}: {{ scene.title }}</h3>
+                    <p><strong>Time:</strong> {{ scene.start_time }}–{{ scene.end_time }} sec</p>
+                    <p><strong>Voiceover:</strong><br>{{ scene.voiceover }}</p>
+                    <p><strong>Visual direction:</strong><br>{{ scene.visual }}</p>
+                    <p><strong>On-screen text:</strong><br>{{ scene.screen_text }}</p>
+                    <p><strong>Transition:</strong><br>{{ scene.transition }}</p>
                 </div>
                 {% endfor %}
             {% else %}
@@ -633,12 +435,12 @@ def scripts_page():
         """,
         result=result,
         selected_duration=selected_duration,
-        selected_style=selected_style
+        selected_style=selected_style,
     )
 
 
 # ==================================================
-# VIDEO STUDIO — UPLOAD AND MANAGE MEDIA
+# VIDEO STUDIO — UPLOAD, ANALYSIS, VERTICAL EDITING
 # ==================================================
 
 @app.route("/video-studio", methods=["GET", "POST"])
@@ -656,33 +458,26 @@ def video_studio():
         for file in uploaded_files:
             if not file or not file.filename:
                 continue
-
             try:
                 video_upload.save_upload(file)
                 saved_count += 1
-
             except ValueError as error:
                 errors.append(str(error))
-
             except OSError:
                 app.logger.exception("Media upload storage error")
                 errors.append("Storage error. Please try again.")
 
         if saved_count:
-            flash(
-                f"Successfully uploaded {saved_count} file(s).",
-                "success"
-            )
-
+            flash(f"Successfully uploaded {saved_count} file(s).", "success")
         for error in errors:
             flash(error, "error")
-
         if not saved_count and not errors:
             flash("Please select at least one file.", "error")
 
         return redirect("/video-studio")
 
     files = video_upload.list_uploads()
+    edited_files = video_editor.list_edited_videos()
     messages = get_flashed_messages(with_categories=True)
 
     return page(
@@ -690,40 +485,18 @@ def video_studio():
         """
         <div class="card">
             <h2>Video Studio</h2>
-
-            <p>
-                Upload ready-made videos and photos.
-                Your files are stored in Railway persistent storage.
-            </p>
-
-            <p>
-                AI video analysis is available for MP4, MOV and WEBM files.
-            </p>
-
+            <p>Upload ready-made videos and photos. Files are stored in
+            Railway persistent storage.</p>
+            <p>AI analysis supports MP4, MOV and WEBM files.</p>
             <form method="POST" enctype="multipart/form-data">
-                <input type="hidden" name="csrf_token"
-                       value="{{ csrf_token() }}">
-
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <label>Select videos or photos</label>
-
-                <input
-                    type="file"
-                    name="media_files"
-                    accept=".jpg,.jpeg,.png,.webp,.mp4,.mov,.webm"
-                    multiple
-                    required
-                >
-
-                <p class="small">
-                    Maximum 5 files per batch.
-                    Maximum 200 MB per file.
-                </p>
-
-                <button class="button" type="submit">
-                    Upload Files
-                </button>
+                <input type="file" name="media_files"
+                       accept=".jpg,.jpeg,.png,.webp,.mp4,.mov,.webm"
+                       multiple required>
+                <p class="small">Maximum 5 files per batch. Maximum 200 MB per file.</p>
+                <button class="button" type="submit">Upload Files</button>
             </form>
-
             {% for category, message in messages %}
             <p class="message">{{ message }}</p>
             {% endfor %}
@@ -731,47 +504,31 @@ def video_studio():
 
         <div class="card">
             <h2>Uploaded Media</h2>
-
             {% if files %}
                 {% for file in files %}
                 <div class="file-item">
-                    <p>
-                        <strong>{{ file.filename }}</strong>
-                    </p>
-
-                    <p class="small">
-                        Format: {{ file.extension }} |
-                        Size: {{ (file.size / 1024 / 1024)|round(2) }} MB
-                    </p>
+                    <p><strong>{{ file.filename }}</strong></p>
+                    <p class="small">Format: {{ file.extension }} |
+                    Size: {{ (file.size / 1024 / 1024)|round(2) }} MB</p>
 
                     {% if file.extension in [".mp4", ".mov", ".webm"] %}
                     <form method="POST" action="/video-studio/analyze">
-                        <input type="hidden" name="csrf_token"
-                               value="{{ csrf_token() }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="filename" value="{{ file.filename }}">
+                        <button class="button" type="submit">Analyze with AI</button>
+                    </form>
 
-                        <input type="hidden"
-                               name="filename"
-                               value="{{ file.filename }}">
-
-                        <button class="button" type="submit">
-                            Analyze with AI
-                        </button>
+                    <form method="POST" action="/video-studio/edit">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="filename" value="{{ file.filename }}">
+                        <button class="button" type="submit">Create vertical video 9:16</button>
                     </form>
                     {% endif %}
 
-                    <form method="POST"
-                          action="/video-studio/delete">
-
-                        <input type="hidden" name="csrf_token"
-                               value="{{ csrf_token() }}">
-
-                        <input type="hidden"
-                               name="filename"
-                               value="{{ file.filename }}">
-
-                        <button class="button" type="submit">
-                            Delete
-                        </button>
+                    <form method="POST" action="/video-studio/delete">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="filename" value="{{ file.filename }}">
+                        <button class="button" type="submit">Delete</button>
                     </form>
                 </div>
                 {% endfor %}
@@ -779,92 +536,126 @@ def video_studio():
                 <p>No videos or photos uploaded yet.</p>
             {% endif %}
         </div>
+
+        <div class="card">
+            <h2>Edited Vertical Videos</h2>
+            {% if edited_files %}
+                {% for file in edited_files %}
+                <div class="file-item">
+                    <p><strong>{{ file.filename }}</strong></p>
+                    <p class="small">MP4 | {{ (file.size / 1024 / 1024)|round(2) }} MB</p>
+                    <a class="button"
+                       href="{{ url_for('download_edited_video', filename=file.filename) }}">
+                       Download edited video
+                    </a>
+                </div>
+                {% endfor %}
+            {% else %}
+                <p>No edited videos yet.</p>
+            {% endif %}
+        </div>
         """,
         files=files,
-        messages=messages
+        edited_files=edited_files,
+        messages=messages,
     )
 
-
-# ==================================================
-# VIDEO STUDIO — AI VIDEO ANALYSIS
-# ==================================================
 
 @app.route("/video-studio/analyze", methods=["POST"])
 def analyze_video_page():
     filename = request.form.get("filename", "").strip()
-
     if not filename:
         flash("No video was selected.", "error")
         return redirect("/video-studio")
 
     try:
         result = ai_video.analyze_video(filename)
-
         return page(
             "AI Video Analysis",
             """
             <div class="card">
                 <h2>AI Video Analysis</h2>
-
-                <p>
-                    <strong>File:</strong>
-                    {{ result.filename }}
-                </p>
-
-                <p>
-                    <strong>Duration:</strong>
-                    {{ result.duration_seconds }} seconds
-                </p>
-
-                <p>
-                    <strong>Frames analyzed:</strong>
-                    {{ result.frames_analyzed }}
-                </p>
-
-                <p>
-                    <strong>AI model:</strong>
-                    {{ result.model }}
-                </p>
+                <p><strong>File:</strong> {{ result.filename }}</p>
+                <p><strong>Duration:</strong> {{ result.duration_seconds }} seconds</p>
+                <p><strong>Frames analyzed:</strong> {{ result.frames_analyzed }}</p>
+                <p><strong>AI model:</strong> {{ result.model }}</p>
             </div>
-
             <div class="card">
                 <h2>Analysis Report</h2>
-
                 <div class="analysis">{{ result.analysis }}</div>
             </div>
-
             <div class="card">
-                <a class="button" href="/video-studio">
-                    Back to Video Studio
-                </a>
+                <a class="button" href="/video-studio">Back to Video Studio</a>
             </div>
             """,
-            result=result
+            result=result,
         )
-
     except ValueError as error:
         app.logger.warning("AI video analysis validation error: %s", error)
         flash(str(error), "error")
         return redirect("/video-studio")
-
     except Exception:
         app.logger.exception("AI video analysis failed")
         flash(
             "AI analysis failed. Check Railway deployment logs and OpenAI API configuration.",
-            "error"
+            "error",
         )
         return redirect("/video-studio")
+
+
+@app.route("/video-studio/edit", methods=["POST"])
+def edit_video_page():
+    filename = request.form.get("filename", "").strip()
+    if not filename:
+        flash("No video was selected for editing.", "error")
+        return redirect("/video-studio")
+
+    try:
+        result = video_editor.create_vertical_video(filename)
+        flash(
+            f"Vertical video created: {result['edited_filename']}",
+            "success",
+        )
+    except ValueError as error:
+        app.logger.warning("Video editing validation error: %s", error)
+        flash(str(error), "error")
+    except subprocess.TimeoutExpired:
+        app.logger.warning("Video editing timed out: %s", filename)
+        flash("Video processing timed out. Try a shorter or smaller video.", "error")
+    except subprocess.CalledProcessError:
+        app.logger.exception("FFmpeg video processing failed")
+        flash("FFmpeg could not process this video. Check Railway logs.", "error")
+    except Exception:
+        app.logger.exception("Video editing failed")
+        flash("Video editing failed. Check Railway deployment logs.", "error")
+
+    return redirect("/video-studio")
+
+
+@app.route("/video-studio/download/<filename>", methods=["GET"])
+def download_edited_video(filename):
+    try:
+        output_path = video_editor.get_edited_video(filename)
+        return send_file(
+            output_path,
+            as_attachment=True,
+            download_name=filename,
+            mimetype="video/mp4",
+        )
+    except ValueError:
+        return "Edited video was not found.", 404
+    except OSError:
+        app.logger.exception("Could not send edited video")
+        return "Could not download the edited video.", 500
 
 
 @app.route("/video-studio/delete", methods=["POST"])
 def delete_video_upload():
     filename = request.form.get("filename", "")
-
     if video_upload.delete_upload(filename):
         flash("File deleted successfully.", "success")
     else:
         flash("Could not delete this file.", "error")
-
     return redirect("/video-studio")
 
 
@@ -875,7 +666,6 @@ def delete_video_upload():
 @app.route("/accounts", methods=["GET", "POST"])
 def accounts_page():
     message = ""
-
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         niche = request.form.get("niche", "").strip()
@@ -883,65 +673,49 @@ def accounts_page():
 
         if not username or not niche or not goal:
             message = "Please complete all fields."
-
         else:
             current = accounts.load_accounts()
-
             if any(
                 item.get("username", "").lower() == username.lower()
                 for item in current
             ):
                 message = "This account already exists."
-
             else:
                 current.append({
                     "username": username,
                     "niche": niche,
                     "goal": goal,
-                    "active": True
+                    "active": True,
                 })
-
                 accounts.save_accounts(current)
                 message = "Account added successfully."
 
     account_list = accounts.load_accounts()
-
     return page(
         "Accounts",
         """
         <div class="card">
             <h2>Add TikTok Account</h2>
-
             <form method="POST">
-                <input type="hidden" name="csrf_token"
-                       value="{{ csrf_token() }}">
-
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <label>Username</label>
                 <input name="username" placeholder="@username" required>
-
                 <label>Niche</label>
                 <input name="niche" placeholder="Fashion / Lifestyle" required>
-
                 <label>Goal</label>
                 <input name="goal" placeholder="Grow audience" required>
-
                 <button class="button">Add Account</button>
             </form>
-
             <p>{{ message }}</p>
         </div>
-
         <div class="card">
             <h2>Saved Accounts</h2>
-
             {% if account_list %}
                 {% for account in account_list %}
-                <p>
-                    <strong>{{ account.username }}</strong><br>
-                    Niche: {{ account.niche }}<br>
-                    Goal: {{ account.goal }}<br>
-                    Active: {{ account.active }}
-                </p>
+                <p><strong>{{ account.username }}</strong><br>
+                Niche: {{ account.niche }}<br>
+                Goal: {{ account.goal }}<br>
+                Active: {{ account.active }}</p>
                 {% endfor %}
             {% else %}
                 <p>No accounts configured yet.</p>
@@ -949,7 +723,7 @@ def accounts_page():
         </div>
         """,
         message=message,
-        account_list=account_list
+        account_list=account_list,
     )
 
 
@@ -962,7 +736,6 @@ def analytics_page():
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         topic = request.form.get("topic", "").strip()
-
         try:
             views = int(request.form.get("views", "0"))
             likes = int(request.form.get("likes", "0"))
@@ -971,23 +744,13 @@ def analytics_page():
 
             if min(views, likes, comments, shares) < 0:
                 raise ValueError("Statistics cannot be negative.")
-
             if not username or not topic:
-                raise ValueError(
-                    "Username and topic are required."
-                )
+                raise ValueError("Username and topic are required.")
 
             analytics.record_video(
-                username,
-                topic,
-                views,
-                likes,
-                comments,
-                shares
+                username, topic, views, likes, comments, shares
             )
-
             flash("Statistics saved successfully.", "success")
-
         except ValueError as error:
             flash(str(error), "error")
 
@@ -995,62 +758,39 @@ def analytics_page():
 
     rows = analytics.load_performance()
     messages = get_flashed_messages(with_categories=True)
-
     return page(
         "Analytics",
         """
         <div class="card">
             <h2>Record Video Statistics</h2>
-
             <form method="POST">
-                <input type="hidden" name="csrf_token"
-                       value="{{ csrf_token() }}">
-
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <label>TikTok username</label>
                 <input name="username" placeholder="@username" required>
-
                 <label>Video topic</label>
                 <input name="topic" placeholder="Video topic" required>
-
                 <label>Views</label>
                 <input type="number" name="views" min="0" required>
-
                 <label>Likes</label>
                 <input type="number" name="likes" min="0" required>
-
                 <label>Comments</label>
                 <input type="number" name="comments" min="0" required>
-
                 <label>Shares</label>
                 <input type="number" name="shares" min="0" required>
-
                 <button class="button">Save Statistics</button>
             </form>
-
             {% for category, message in messages %}
             <p class="message">{{ message }}</p>
             {% endfor %}
         </div>
-
         <div class="card">
             <h2>Performance History</h2>
-
             {% if rows %}
             <table>
-                <tr>
-                    <th>Username</th>
-                    <th>Topic</th>
-                    <th>Views</th>
-                    <th>Engagement</th>
-                </tr>
-
+                <tr><th>Username</th><th>Topic</th><th>Views</th><th>Engagement</th></tr>
                 {% for row in rows %}
-                <tr>
-                    <td>{{ row.username }}</td>
-                    <td>{{ row.topic }}</td>
-                    <td>{{ row.views }}</td>
-                    <td>{{ row.engagement }}%</td>
-                </tr>
+                <tr><td>{{ row.username }}</td><td>{{ row.topic }}</td>
+                <td>{{ row.views }}</td><td>{{ row.engagement }}%</td></tr>
                 {% endfor %}
             </table>
             {% else %}
@@ -1059,7 +799,7 @@ def analytics_page():
         </div>
         """,
         messages=messages,
-        rows=rows
+        rows=rows,
     )
 
 
@@ -1074,7 +814,6 @@ def login():
 
     state = secrets.token_urlsafe(32)
     session["oauth_state"] = state
-
     params = {
         "client_key": CLIENT_KEY,
         "response_type": "code",
@@ -1082,9 +821,7 @@ def login():
         "redirect_uri": REDIRECT_URI,
         "state": state,
     }
-
     url = AUTHORIZE_URL + "?" + urlencode(params)
-
     return redirect(url)
 
 
@@ -1099,15 +836,12 @@ def callback():
 
     if not saved_state or returned_state != saved_state:
         return "Invalid state.", 400
-
     if request.args.get("error"):
         return "TikTok authorization was cancelled or denied.", 400
 
     code = request.args.get("code")
-
     if not code:
         return "Authorization code missing.", 400
-
     if not CLIENT_KEY or not CLIENT_SECRET or not REDIRECT_URI:
         return "Server configuration missing.", 500
 
@@ -1122,24 +856,20 @@ def callback():
     try:
         response = requests.post(
             TOKEN_URL,
-            headers={
-                "Content-Type": "application/x-www-form-urlencoded"
-            },
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
             data=data,
             timeout=30,
         )
-
         token_data = response.json()
 
         if not response.ok or not token_data.get("access_token"):
             app.logger.error(
                 "TikTok token exchange failed. HTTP status: %s",
-                response.status_code
+                response.status_code,
             )
             return "Token exchange failed.", 400
 
         saved = save_tokens(token_data)
-
         if not saved.get("access_token"):
             return "Token was not saved.", 500
 
@@ -1150,7 +880,6 @@ def callback():
         <p><a href="/tiktok-profile">View TikTok profile</a></p>
         <p><a href="/">Return to Moty Money Bot</a></p>
         """
-
     except (requests.RequestException, ValueError, OSError):
         app.logger.exception("TikTok callback error")
         return "Connection or token storage error.", 502
@@ -1174,7 +903,7 @@ def tiktok_profile():
                 <p>Account is not connected.</p>
                 <a class="button" href="/login">Connect TikTok</a>
             </div>
-            """
+            """,
         )
 
     if not token_is_valid():
@@ -1184,56 +913,42 @@ def tiktok_profile():
             <div class="card">
                 <h2>Access token expired</h2>
                 <p>Please refresh your TikTok token first.</p>
-                <a class="button" href="/token-status">
-                    Token Status
-                </a>
+                <a class="button" href="/token-status">Token Status</a>
             </div>
-            """
+            """,
         )
 
     try:
         response = requests.get(
             PROFILE_URL,
-            params={
-                "fields": "open_id,display_name,avatar_url"
-            },
-            headers={
-                "Authorization": f"Bearer {access_token}"
-            },
+            params={"fields": "open_id,display_name,avatar_url"},
+            headers={"Authorization": f"Bearer {access_token}"},
             timeout=30,
         )
-
         result = response.json()
 
         if not response.ok:
             app.logger.error(
                 "TikTok profile request failed. HTTP status: %s",
-                response.status_code
+                response.status_code,
             )
-
             return page(
                 "TikTok Profile",
                 """
                 <div class="card">
                     <h2>Profile request failed</h2>
-                    <p>
-                        TikTok API returned HTTP
-                        {{ status_code }}.
-                    </p>
+                    <p>TikTok API returned HTTP {{ status_code }}.</p>
                     <a href="/token-status">Token Status</a>
                 </div>
                 """,
-                status_code=response.status_code
+                status_code=response.status_code,
             )
 
         error = result.get("error", {})
-
         if error.get("code") not in (None, "ok"):
             app.logger.error(
-                "TikTok profile API error: %s",
-                error.get("code")
+                "TikTok profile API error: %s", error.get("code")
             )
-
             return page(
                 "TikTok Profile",
                 """
@@ -1243,13 +958,10 @@ def tiktok_profile():
                     <p>Please check the TikTok app permissions.</p>
                 </div>
                 """,
-                error_message=error.get(
-                    "message", "Unknown API error"
-                )
+                error_message=error.get("message", "Unknown API error"),
             )
 
         profile = result.get("data", {}).get("user", {})
-
         if not profile:
             return page(
                 "TikTok Profile",
@@ -1258,7 +970,7 @@ def tiktok_profile():
                     <h2>No profile data returned</h2>
                     <p>TikTok did not return user information.</p>
                 </div>
-                """
+                """,
             )
 
         return page(
@@ -1266,38 +978,17 @@ def tiktok_profile():
             """
             <div class="card">
                 <h2>Connected TikTok Profile</h2>
-
                 {% if profile.avatar_url %}
-                <img
-                    class="avatar"
-                    src="{{ profile.avatar_url }}"
-                    alt="TikTok avatar"
-                >
+                <img class="avatar" src="{{ profile.avatar_url }}" alt="TikTok avatar">
                 {% endif %}
-
-                <p>
-                    <strong>Name:</strong>
-                    {{ profile.display_name or "Not available" }}
-                </p>
-
-                <p>
-                    <strong>Open ID:</strong>
-                    {{ profile.open_id or "Not available" }}
-                </p>
-
-                <p>
-                    <strong>API status:</strong>
-                    SUCCESS
-                </p>
-
-                <p class="small">
-                    Automatic video publishing is disabled.
-                </p>
+                <p><strong>Name:</strong> {{ profile.display_name or "Not available" }}</p>
+                <p><strong>Open ID:</strong> {{ profile.open_id or "Not available" }}</p>
+                <p><strong>API status:</strong> SUCCESS</p>
+                <p class="small">Automatic video publishing is disabled.</p>
             </div>
             """,
-            profile=profile
+            profile=profile,
         )
-
     except (requests.RequestException, ValueError):
         app.logger.exception("TikTok profile request error")
         return "Could not connect to TikTok API.", 502
@@ -1310,24 +1001,17 @@ def tiktok_profile():
 @app.route("/token-status")
 def token_status():
     tokens = load_tokens()
-
     connected = bool(tokens.get("access_token"))
-
     expires_at = tokens.get("expires_at", 0)
     refresh_expires_at = tokens.get("refresh_expires_at", 0)
 
     expires_text = (
-        time.strftime(
-            "%Y-%m-%d %H:%M:%S UTC",
-            time.gmtime(expires_at)
-        )
+        time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(expires_at))
         if expires_at else "Unknown"
     )
-
     refresh_text = (
         time.strftime(
-            "%Y-%m-%d %H:%M:%S UTC",
-            time.gmtime(refresh_expires_at)
+            "%Y-%m-%d %H:%M:%S UTC", time.gmtime(refresh_expires_at)
         )
         if refresh_expires_at else "Unknown"
     )
@@ -1337,36 +1021,18 @@ def token_status():
         """
         <div class="card">
             <h2>TikTok Connection Status</h2>
-
-            <p>
-                Connection:
-                <strong>
-                {{ "TOKEN SAVED" if connected else "NOT CONNECTED" }}
-                </strong>
-            </p>
-
+            <p>Connection: <strong>{{ "TOKEN SAVED" if connected else "NOT CONNECTED" }}</strong></p>
             <p>Open ID: {{ open_id or "Not available" }}</p>
             <p>Scopes: {{ scope or "Not available" }}</p>
             <p>Access token expires: {{ expires_text }}</p>
             <p>Refresh token expires: {{ refresh_text }}</p>
-
-            <p class="small">
-                The actual access and refresh tokens are not displayed.
-            </p>
-
+            <p class="small">The actual access and refresh tokens are not displayed.</p>
             {% if connected %}
             <form method="POST" action="/refresh-token">
-                <input type="hidden" name="csrf_token"
-                       value="{{ csrf_token() }}">
-
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="button">Refresh TikTok Token</button>
             </form>
-
-            <p>
-                <a class="button" href="/tiktok-profile">
-                    Get TikTok Profile
-                </a>
-            </p>
+            <p><a class="button" href="/tiktok-profile">Get TikTok Profile</a></p>
             {% else %}
             <a class="button" href="/login">Connect TikTok</a>
             {% endif %}
@@ -1376,7 +1042,7 @@ def token_status():
         open_id=tokens.get("open_id"),
         scope=tokens.get("scope"),
         expires_text=expires_text,
-        refresh_text=refresh_text
+        refresh_text=refresh_text,
     )
 
 
@@ -1387,9 +1053,7 @@ def token_status():
 @app.route("/refresh-token", methods=["POST"])
 def refresh_token_page():
     success, message = refresh_tiktok_token()
-
     flash(message, "success" if success else "error")
-
     return redirect("/token-status")
 
 
@@ -1401,7 +1065,7 @@ def refresh_token_page():
 def file_too_large(error):
     return (
         "Upload is too large. Please use files within the allowed size.",
-        413
+        413,
     )
 
 
