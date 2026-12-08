@@ -107,19 +107,14 @@ def create_vertical_video(filename):
     output_path = EDITED_DIR / output_filename
     temporary_path = EDITED_DIR / f"{uuid.uuid4().hex}.tmp.mp4"
 
-    filter_complex = (
-        "[0:v:0]split=2[background][foreground];"
-        "[background]"
-        "scale=1080:1920:force_original_aspect_ratio=increase,"
-        "crop=1080:1920,"
-        "boxblur=20:10[bg];"
-        "[foreground]"
-        "scale=1080:1920:force_original_aspect_ratio=decrease[fg];"
-        "[bg][fg]"
-        "overlay=(W-w)/2:(H-h)/2,"
+    # Lightweight vertical conversion: one video stream, no blur.
+    video_filter = (
+        "scale=1080:1920:"
+        "force_original_aspect_ratio=decrease,"
+        "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,"
         "setsar=1,"
         "fps=30,"
-        "format=yuv420p[v]"
+        "format=yuv420p"
     )
 
     command = [
@@ -127,15 +122,17 @@ def create_vertical_video(filename):
         "-hide_banner",
         "-loglevel", "error",
         "-y",
+        "-filter_threads", "1",
         "-i", str(input_path),
-        "-filter_complex", filter_complex,
-        "-map", "[v]",
+        "-map", "0:v:0",
         "-map", "0:a:0?",
+        "-vf", video_filter,
         "-c:v", "libx264",
-        "-preset", "veryfast",
-        "-crf", "23",
+        "-preset", "ultrafast",
+        "-crf", "26",
+        "-threads", "1",
         "-c:a", "aac",
-        "-b:a", "192k",
+        "-b:a", "128k",
         "-movflags", "+faststart",
         "-f", "mp4",
         str(temporary_path),
@@ -143,11 +140,10 @@ def create_vertical_video(filename):
 
     try:
         logger.info(
-            "Starting vertical conversion for %s (%sx%s, codec=%s)",
+            "Starting lightweight conversion: %s (%sx%s)",
             input_path.name,
             stream_info.get("width"),
             stream_info.get("height"),
-            stream_info.get("codec_name", "unknown"),
         )
 
         subprocess.run(
@@ -158,13 +154,16 @@ def create_vertical_video(filename):
             check=True,
         )
 
-        if not temporary_path.is_file() or temporary_path.stat().st_size <= 0:
+        if not temporary_path.is_file():
+            raise ValueError("Video export failed: output file is missing.")
+
+        if temporary_path.stat().st_size <= 0:
             raise ValueError("Video export produced an empty file.")
 
         temporary_path.replace(output_path)
 
         logger.info(
-            "Vertical conversion completed: %s (%s bytes)",
+            "Video conversion completed: %s (%s bytes)",
             output_filename,
             output_path.stat().st_size,
         )
@@ -180,36 +179,35 @@ def create_vertical_video(filename):
         }
 
     except subprocess.TimeoutExpired as error:
-        logger.error("FFmpeg timed out while processing %s", input_path.name)
+        logger.error("FFmpeg timed out: %s", input_path.name)
         raise ValueError(
-            "Video processing timed out. Try a shorter or smaller video."
+            "Video processing timed out. Try a shorter video."
         ) from error
 
     except subprocess.CalledProcessError as error:
         stderr = (error.stderr or "").strip()
-        if not stderr:
-            stderr = "FFmpeg returned a non-zero exit code without an error message."
 
-        # The Flask route logs ValueError messages. Keep the diagnostic concise.
-        diagnostic = stderr[-2000:]
         logger.error(
-            "FFmpeg failed for %s (exit code %s): %s",
-            input_path.name,
+            "FFmpeg failed: exit=%s, diagnostic=%s",
             error.returncode,
-            diagnostic,
+            stderr[-2000:] or "No error message returned.",
         )
+
         raise ValueError(
-            "FFmpeg could not process this video. Diagnostic: " + diagnostic
+            "FFmpeg could not process this video. "
+            f"Exit code: {error.returncode}. "
+            f"Diagnostic: {stderr[-1000:] or 'No error message.'}"
         ) from error
 
     except FileNotFoundError as error:
         logger.exception("FFmpeg executable is missing")
-        raise ValueError("FFmpeg is not installed in the Railway service.") from error
+        raise ValueError(
+            "FFmpeg is not installed in the Railway service."
+        ) from error
 
     finally:
         if temporary_path.exists():
-            temporary_path.unlink()
-
+         temporary_path.unlink()
 
 def list_edited_videos():
     initialize_editor()
@@ -242,3 +240,4 @@ def get_edited_video(filename):
         raise ValueError("Edited video was not found.")
 
     return path
+
