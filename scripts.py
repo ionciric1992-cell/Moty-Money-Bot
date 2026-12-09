@@ -1,4 +1,3 @@
-
 import re
 import random
 
@@ -54,6 +53,33 @@ CONTENT_PROFILES = {
                 "Keep the overall look balanced and comfortable."
             ]
         ],
+        "fashion_ideas": [
+            {
+                "title": "CASUAL EVERYDAY LOOK",
+                "voiceover": "Pair a white shirt with well-fitted jeans and comfortable shoes for an effortless everyday outfit.",
+                "visual": "Show a full-body shot of a white shirt, fitted jeans and clean everyday shoes."
+            },
+            {
+                "title": "SMART LAYERING",
+                "voiceover": "Add a blazer or structured jacket to simple basics for a more polished look.",
+                "visual": "Show the outfit before and after adding a blazer or jacket."
+            },
+            {
+                "title": "NEUTRAL COLORS",
+                "voiceover": "Combine neutral colors and add one statement accessory to give the outfit personality.",
+                "visual": "Show a coordinated neutral outfit and a close-up of the statement accessory."
+            },
+            {
+                "title": "TEXTURE AND DETAILS",
+                "voiceover": "Mix different textures and use balanced accessories to make a simple outfit more interesting.",
+                "visual": "Show close-ups of fabric textures, shoes and accessories."
+            },
+            {
+                "title": "MONOCHROME STYLE",
+                "voiceover": "Try one color from head to toe, then add a contrasting bag or belt for a finishing touch.",
+                "visual": "Show a monochrome outfit and then a close-up of a contrasting accessory."
+            }
+        ],
         "visuals": [
             "Show a full-body outfit shot in natural light.",
             "Show the clothing combination from front and side angles.",
@@ -88,21 +114,15 @@ CONTENT_PROFILES = {
             "Without tracking expenses, it is easy to lose control of a budget."
         ],
         "advice": [
-            [
-                "Track your expenses for seven days.",
-                "Separate essential spending from unnecessary purchases.",
-                "Set a realistic savings goal."
-            ],
-            [
-                "Create a weekly spending limit.",
-                "Compare prices before buying.",
-                "Review your spending at the end of each week."
-            ],
-            [
-                "Review subscriptions you rarely use.",
-                "Wait before making unnecessary purchases.",
-                "Save a fixed amount whenever possible."
-            ]
+            ["Track your expenses for seven days.",
+             "Separate essential spending from unnecessary purchases.",
+             "Set a realistic savings goal."],
+            ["Create a weekly spending limit.",
+             "Compare prices before buying.",
+             "Review your spending at the end of each week."],
+            ["Review subscriptions you rarely use.",
+             "Wait before making unnecessary purchases.",
+             "Save a fixed amount whenever possible."]
         ],
         "visuals": [
             "Show a person reviewing a simple budget.",
@@ -137,21 +157,15 @@ CONTENT_PROFILES = {
             "Comparing progress with others can reduce confidence."
         ],
         "advice": [
-            [
-                "Choose one clear and realistic goal.",
-                "Work on it for a short time every day.",
-                "Review your progress instead of chasing perfection."
-            ],
-            [
-                "Create a simple daily routine.",
-                "Complete one important task before distractions.",
-                "Keep realistic promises to yourself."
-            ],
-            [
-                "Break a large goal into smaller tasks.",
-                "Focus on your own progress.",
-                "Review what you have achieved each week."
-            ]
+            ["Choose one clear and realistic goal.",
+             "Work on it for a short time every day.",
+             "Review your progress instead of chasing perfection."],
+            ["Create a simple daily routine.",
+             "Complete one important task before distractions.",
+             "Keep realistic promises to yourself."],
+            ["Break a large goal into smaller tasks.",
+             "Focus on your own progress.",
+             "Review what you have achieved each week."]
         ],
         "visuals": [
             "Show someone preparing for the day.",
@@ -186,21 +200,15 @@ CONTENT_PROFILES = {
             "Switching between tasks can waste time and attention."
         ],
         "advice": [
-            [
-                "Write down your three most important tasks.",
-                "Start with the task that matters most.",
-                "Work in focused blocks and take short breaks."
-            ],
-            [
-                "Plan tomorrow's tasks the evening before.",
-                "Turn off unnecessary notifications.",
-                "Group similar tasks together."
-            ],
-            [
-                "Set a realistic time limit for each task.",
-                "Keep your workspace organized.",
-                "Review your progress at the end of the day."
-            ]
+            ["Write down your three most important tasks.",
+             "Start with the task that matters most.",
+             "Work in focused blocks and take short breaks."],
+            ["Plan tomorrow's tasks the evening before.",
+             "Turn off unnecessary notifications.",
+             "Group similar tasks together."],
+            ["Set a realistic time limit for each task.",
+             "Keep your workspace organized.",
+             "Review your progress at the end of the day."]
         ],
         "visuals": [
             "Show a daily planner or calendar.",
@@ -235,21 +243,15 @@ CONTENT_PROFILES = {
             "Spending too much before testing an idea increases risk."
         ],
         "advice": [
-            [
-                "Identify one real problem customers have.",
-                "Ask potential customers what they need.",
-                "Test a simple solution before investing heavily."
-            ],
-            [
-                "Choose a specific target audience.",
-                "Research the problems they want to solve.",
-                "Improve your offer using feedback."
-            ],
-            [
-                "Start with a small test.",
-                "Calculate your costs before setting prices.",
-                "Review sales and customer feedback."
-            ]
+            ["Identify one real problem customers have.",
+             "Ask potential customers what they need.",
+             "Test a simple solution before investing heavily."],
+            ["Choose a specific target audience.",
+             "Research the problems they want to solve.",
+             "Improve your offer using feedback."],
+            ["Start with a small test.",
+             "Calculate your costs before setting prices.",
+             "Review sales and customer feedback."]
         ],
         "visuals": [
             "Show a person planning a business idea.",
@@ -281,21 +283,15 @@ CONTENT_PROFILES = {
             "Many people want change but do not know where to start."
         ],
         "advice": [
-            [
-                "Identify one thing you want to improve.",
-                "Choose one useful action you can take today.",
-                "Review your progress regularly."
-            ],
-            [
-                "Set one realistic goal for this week.",
-                "Remove one distraction from your routine.",
-                "Check your progress at the end of the day."
-            ],
-            [
-                "Write down a problem you want to solve.",
-                "Choose the smallest useful first step.",
-                "Take action instead of postponing it."
-            ]
+            ["Identify one thing you want to improve.",
+             "Choose one useful action you can take today.",
+             "Review your progress regularly."],
+            ["Set one realistic goal for this week.",
+             "Remove one distraction from your routine.",
+             "Check your progress at the end of the day."],
+            ["Write down a problem you want to solve.",
+             "Choose the smallest useful first step.",
+             "Take action instead of postponing it."]
         ],
         "visuals": [
             "Show the topic in a clear everyday setting.",
@@ -323,24 +319,49 @@ def detect_profile(topic):
     text = str(topic).lower()
     scores = {}
 
-    for profile_name, profile in CONTENT_PROFILES.items():
-        if profile_name == "general":
+    for name, profile in CONTENT_PROFILES.items():
+        if name == "general":
             continue
 
         score = 0
-
         for keyword in profile["keywords"]:
             pattern = r"(?<!\w)" + re.escape(keyword) + r"(?!\w)"
             if re.search(pattern, text):
                 score += 1
 
-        scores[profile_name] = score
+        scores[name] = score
 
     if not scores or max(scores.values()) == 0:
         return "general", CONTENT_PROFILES["general"]
 
-    best_profile = max(scores, key=scores.get)
-    return best_profile, CONTENT_PROFILES[best_profile]
+    best = max(scores, key=scores.get)
+    return best, CONTENT_PROFILES[best]
+
+
+# ============================================================
+# IDEA COUNT
+# ============================================================
+
+NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4,
+    "five": 5, "six": 6, "seven": 7, "eight": 8
+}
+
+
+def detect_idea_count(topic):
+    text = str(topic).lower()
+
+    match = re.search(
+        r"\b(1|2|3|4|5|6|7|8|one|two|three|four|five|six|seven|eight)\b",
+        text
+    )
+
+    if not match:
+        return 3
+
+    value = match.group(1)
+    count = int(value) if value.isdigit() else NUMBER_WORDS[value]
+    return max(1, min(count, 8))
 
 
 # ============================================================
@@ -349,10 +370,9 @@ def detect_profile(topic):
 
 def make_hashtags(topic, profile):
     tags = list(profile["hashtags"])
+    words = re.findall(r"[a-zA-Z0-9]+", str(topic).lower())
 
-    topic_words = re.findall(r"[a-zA-Z0-9]+", str(topic).lower())
-
-    for word in topic_words:
+    for word in words:
         if len(word) > 3:
             tag = "#" + word
             if tag not in tags:
@@ -376,21 +396,19 @@ SCRIPT_STYLES = {
 }
 
 
-def choose_hook(profile, topic, style):
-    if style == "practical":
-        candidates = profile["hooks"]
-    elif style == "motivational":
-        candidates = [
-            "Small changes can make your everyday style feel more confident.",
-            "You do not need a completely new wardrobe to create a fresh look.",
-            "Wear what makes you feel comfortable and confident."
-        ] if profile is CONTENT_PROFILES["fashion"] else profile["hooks"]
-    elif style == "intriguing":
-        candidates = [
-            "There is a simple detail that can change the whole look.",
-            "Most people overlook this small styling detail.",
-            "What happens when you combine simple pieces differently?"
-        ] if profile is CONTENT_PROFILES["fashion"] else profile["hooks"]
+def choose_hook(profile, style):
+    if profile is CONTENT_PROFILES["fashion"]:
+        hooks = {
+            "motivational": [
+                "You do not need a completely new wardrobe to create a fresh look.",
+                "Wear what makes you feel comfortable and confident."
+            ],
+            "intriguing": [
+                "A small styling detail can change the whole outfit.",
+                "What happens when you combine simple pieces differently?"
+            ]
+        }
+        candidates = hooks.get(style, profile["hooks"])
     else:
         candidates = profile["hooks"]
 
@@ -398,25 +416,41 @@ def choose_hook(profile, topic, style):
 
 
 # ============================================================
+# BUILD IDEA LIST
+# ============================================================
+
+def build_ideas(profile_name, profile, count):
+    if profile_name == "fashion":
+        return CONTENT_PROFILES["fashion"]["fashion_ideas"][:count]
+
+    pool = []
+    for group in profile["advice"]:
+        for item in group:
+            if item not in pool:
+                pool.append(item)
+
+    ideas = []
+    while len(ideas) < count:
+        available = [item for item in pool if item not in ideas]
+        if not available:
+            available = pool
+        ideas.append(random.choice(available))
+
+    return [
+        {
+            "title": f"IDEA {index + 1}",
+            "voiceover": text,
+            "visual": profile["visuals"][index % len(profile["visuals"])]
+        }
+        for index, text in enumerate(ideas)
+    ]
+
+
+# ============================================================
 # STORYBOARD
 # ============================================================
 
-def build_storyboard(topic, duration, hook, problem, steps, cta, profile):
-    if profile is CONTENT_PROFILES["fashion"]:
-        visual_steps = [
-            "Show the first outfit combination. Use a full-body shot and a close-up of the key clothing pieces.",
-            "Show the second styling idea. Include a clear view of colors, fit, and accessories.",
-            "Show the third look or a before-and-after outfit change."
-        ]
-        screen_steps = [
-            "LOOK 1: EVERYDAY STYLE",
-            "LOOK 2: ADD A LAYER",
-            "LOOK 3: FINISH THE LOOK"
-        ]
-    else:
-        visual_steps = profile["visuals"][:3]
-        screen_steps = ["STEP 1", "STEP 2", "STEP 3"]
-
+def build_storyboard(topic, duration, hook, problem, ideas, cta, profile):
     scenes = [
         {
             "title": "HOOK",
@@ -432,27 +466,28 @@ def build_storyboard(topic, duration, hook, problem, steps, cta, profile):
         }
     ]
 
-    for index in range(3):
+    for index, idea in enumerate(ideas):
         scenes.append({
-            "title": f"STEP {index + 1}",
-            "voiceover": steps[index],
-            "visual": visual_steps[index],
-            "screen_text": screen_steps[index]
+            "title": idea["title"],
+            "voiceover": idea["voiceover"],
+            "visual": idea["visual"],
+            "screen_text": idea["title"]
         })
 
     scenes.append({
         "title": "CALL TO ACTION",
         "voiceover": cta,
-        "visual": profile["visuals"][3],
+        "visual": profile["visuals"][-1],
         "screen_text": "FOLLOW FOR MORE"
     })
 
-    scene_duration = duration / len(scenes)
+    # Allocate the full duration without gaps or overlaps.
+    total_scenes = len(scenes)
     storyboard = []
 
     for index, scene in enumerate(scenes):
-        start_time = round(index * scene_duration)
-        end_time = round((index + 1) * scene_duration)
+        start_time = round(index * duration / total_scenes)
+        end_time = round((index + 1) * duration / total_scenes)
 
         storyboard.append({
             "scene": index + 1,
@@ -463,8 +498,8 @@ def build_storyboard(topic, duration, hook, problem, steps, cta, profile):
             "visual": scene["visual"],
             "screen_text": scene["screen_text"],
             "transition": (
-                "End screen" if index == 5
-                else "Quick cut" if index in (0, 2, 3)
+                "End screen" if index == total_scenes - 1
+                else "Quick cut" if index == 0
                 else "Smooth cut"
             )
         })
@@ -478,9 +513,11 @@ def build_storyboard(topic, duration, hook, problem, steps, cta, profile):
 
 def generate_script(topic="Motivation", duration=30, style="combined"):
     topic = str(topic or "").strip()
-
     if not topic:
         topic = "Motivation"
+
+    # Remove trailing punctuation before adding sentence punctuation.
+    clean_topic = topic.rstrip(" .,!?:;")
 
     try:
         duration = int(duration)
@@ -491,58 +528,40 @@ def generate_script(topic="Motivation", duration=30, style="combined"):
         duration = 30
 
     style = str(style or "combined").lower()
-
     if style not in SCRIPT_STYLES:
         style = "combined"
 
     profile_name, profile = detect_profile(topic)
+    count = detect_idea_count(topic)
 
-    hook = choose_hook(profile, topic, style)
+    hook = choose_hook(profile, style)
     problem = random.choice(profile["problems"])
-    steps = random.choice(profile["advice"])
     cta = random.choice(profile["ctas"])
+
+    ideas = build_ideas(profile_name, profile, count)
 
     if profile_name == "fashion":
         body_intro = (
-            f"Looking for inspiration for {topic.lower()}? "
-            "You can create fresh everyday looks by combining "
-            "simple clothing pieces thoughtfully."
+            f"Looking for inspiration for {clean_topic}? "
+            "Here are outfit ideas you can adapt to your own style."
         )
-        ending = (
-            "Choose the look you like most, adapt it to your own style, "
-            "and save this video for inspiration."
-        )
+        ending = "Choose your favorite look and save this video for inspiration."
     else:
         body_intro = (
-            f"Let's look at {topic.lower()} and three practical ideas "
-            "you can try."
+            f"Let's look at {clean_topic}. "
+            f"Here are {count} practical ideas you can try."
         )
-        ending = (
-            "Choose one idea and put it into practice today."
-        )
+        ending = "Choose one idea and put it into practice today."
 
     body_parts = [
         body_intro,
-        "Here are three ideas:"
+        f"Here are {count} ideas:"
     ]
 
-    for index, step in enumerate(steps, start=1):
-        body_parts.append(f"{index}. {step}")
-
-    if duration >= 45:
-        body_parts.append(
-            "Take inspiration from these ideas and adapt them "
-            "to your own needs and preferences."
-        )
-
-    if duration >= 60:
-        body_parts.append(
-            "Remember that small, thoughtful changes can make "
-            "your everyday routine more enjoyable."
-        )
+    for index, idea in enumerate(ideas, start=1):
+        body_parts.append(f"{index}. {idea['voiceover']}")
 
     body_parts.append(ending)
-
     body = "\n\n".join(body_parts)
 
     storyboard = build_storyboard(
@@ -550,13 +569,16 @@ def generate_script(topic="Motivation", duration=30, style="combined"):
         duration,
         hook,
         problem,
-        steps,
+        ideas,
         cta,
         profile
     )
 
+    word_count = len(re.findall(r"\b[\w'-]+\b", body))
+    estimated_voiceover_seconds = round(word_count / 2.5)
+
     return {
-        "topic": topic,
+        "topic": clean_topic,
         "duration_seconds": duration,
         "style": style,
         "style_name": SCRIPT_STYLES[style],
@@ -564,7 +586,10 @@ def generate_script(topic="Motivation", duration=30, style="combined"):
         "body": body,
         "cta": cta,
         "hashtags": make_hashtags(topic, profile),
-        "storyboard": storyboard
+        "idea_count": count,
+        "storyboard": storyboard,
+        "word_count": word_count,
+        "estimated_voiceover_seconds": estimated_voiceover_seconds
     }
 
 
@@ -577,6 +602,7 @@ def print_script(script):
     print(f"Topic: {script['topic']}")
     print(f"Duration: {script['duration_seconds']} seconds")
     print(f"Style: {script['style_name']}")
+    print(f"Ideas: {script['idea_count']}")
 
     print(f"\nHOOK:\n{script['hook']}")
     print(f"\nBODY:\n{script['body']}")
