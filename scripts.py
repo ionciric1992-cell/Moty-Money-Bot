@@ -3,10 +3,6 @@ import re
 import random
 
 
-# ============================================================
-# CONTENT PROFILES
-# ============================================================
-
 CONTENT_PROFILES = {
     "fashion": {
         "keywords": [
@@ -17,95 +13,62 @@ CONTENT_PROFILES = {
             "everyday wear", "styling", "makeup", "skincare"
         ],
         "hooks": [
-            "Want to look more stylish every day? Try these outfit ideas.",
-            "Five easy outfit combinations worth saving.",
-            "Not sure what to wear? Here are some everyday looks.",
-            "Small styling changes can make a big difference."
+            "Not sure what to wear? These outfit ideas make styling easier.",
+            "You do not need a new wardrobe to create a fresh look.",
+            "Here are five simple outfit ideas worth saving.",
+            "Small styling details can completely change an outfit."
         ],
         "problems": [
-            "Having a full wardrobe does not always make choosing an outfit easier.",
-            "Simple clothes can look repetitive without thoughtful combinations.",
-            "Finding an outfit that feels stylish and comfortable can be challenging."
+            "Choosing an outfit can be difficult when your wardrobe has many pieces but no clear combinations.",
+            "Basic clothes can feel repetitive when you wear them the same way every time.",
+            "A stylish outfit does not need to be complicated or uncomfortable."
         ],
-        "advice": [
-            [
-                "Pair a white shirt with well-fitted jeans for a clean everyday look.",
-                "Add a blazer or structured jacket for a more polished outfit.",
-                "Finish with comfortable shoes and minimal accessories."
-            ],
-            [
-                "Start with neutral colors that are easy to combine.",
-                "Add one statement piece to give the outfit personality.",
-                "Keep accessories balanced so the look feels coordinated."
-            ],
-            [
-                "Try layering a basic top with a cardigan or jacket.",
-                "Combine different textures to add visual interest.",
-                "Choose a comfortable fit that suits the occasion."
-            ],
-            [
-                "Build an outfit around one favorite clothing piece.",
-                "Use matching colors to create a coordinated appearance.",
-                "Change shoes or accessories to create a different look."
-            ],
-            [
-                "Try a simple monochrome outfit.",
-                "Add a contrasting bag, belt, or accessory.",
-                "Keep the overall look balanced and comfortable."
-            ]
-        ],
-        "fashion_ideas": [
+        "ideas": [
             {
                 "title": "CASUAL EVERYDAY LOOK",
-                "voiceover": "Pair a white shirt with well-fitted jeans and comfortable shoes for an effortless everyday outfit.",
-                "visual": "Show a full-body shot of a white shirt, fitted jeans and clean everyday shoes."
+                "voiceover": "Start with a clean white shirt, well-fitted jeans and comfortable shoes. This simple combination works for many everyday occasions.",
+                "visual": "Show a full-body view of a white shirt, fitted jeans and clean everyday shoes."
             },
             {
                 "title": "SMART LAYERING",
-                "voiceover": "Add a blazer or structured jacket to simple basics for a more polished look.",
-                "visual": "Show the outfit before and after adding a blazer or jacket."
+                "voiceover": "Add a blazer or structured jacket over basic clothing. One extra layer can make a simple outfit look more polished.",
+                "visual": "Show the outfit before and after adding a blazer or structured jacket."
             },
             {
                 "title": "NEUTRAL COLORS",
-                "voiceover": "Combine neutral colors and add one statement accessory to give the outfit personality.",
-                "visual": "Show a coordinated neutral outfit and a close-up of the statement accessory."
-            },
-            {
-                "title": "TEXTURE AND DETAILS",
-                "voiceover": "Mix different textures and use balanced accessories to make a simple outfit more interesting.",
-                "visual": "Show close-ups of fabric textures, shoes and accessories."
-            },
-            {
-                "title": "MONOCHROME STYLE",
-                "voiceover": "Try one color from head to toe, then add a contrasting bag or belt for a finishing touch.",
-                "visual": "Show a monochrome outfit and a contrasting accessory."
+                "voiceover": "Combine beige, white, grey or black pieces for an easy coordinated look. Add one contrasting accessory to make it stand out.",
+                "visual": "Show a neutral outfit followed by a close-up of a contrasting accessory."
             },
             {
                 "title": "WEEKEND OUTFIT",
-                "voiceover": "Choose comfortable jeans, a relaxed top and versatile shoes for an easy weekend look.",
+                "voiceover": "Choose comfortable jeans, a relaxed top and versatile shoes. The result is an easy outfit for a casual weekend.",
                 "visual": "Show a relaxed weekend outfit in a natural outdoor setting."
             },
             {
                 "title": "ACCESSORY UPDATE",
-                "voiceover": "A simple bag, belt or pair of sunglasses can give a familiar outfit a fresh appearance.",
-                "visual": "Show the same outfit with different accessories."
+                "voiceover": "Try changing your bag, belt or sunglasses. A small accessory update can give familiar clothes a fresh appearance.",
+                "visual": "Show the same outfit with different bags, belts or sunglasses."
+            },
+            {
+                "title": "MONOCHROME STYLE",
+                "voiceover": "Wear different pieces in the same color family. Then add a contrasting bag or belt for a balanced finishing touch.",
+                "visual": "Show a monochrome outfit and a close-up of a contrasting accessory."
             },
             {
                 "title": "DAY TO EVENING",
                 "voiceover": "Change your shoes and add a smart jacket to take a simple daytime outfit into the evening.",
-                "visual": "Show a daytime outfit changing into an evening look."
+                "visual": "Show a daytime outfit changing into a more polished evening look."
+            },
+            {
+                "title": "TEXTURE AND DETAILS",
+                "voiceover": "Mix different fabrics and textures to make simple clothing more interesting. Keep the accessories balanced.",
+                "visual": "Show close-ups of fabric textures, shoes and accessories."
             }
-        ],
-        "visuals": [
-            "Show a full-body outfit shot in natural light.",
-            "Show the clothing combination from front and side angles.",
-            "Show a close-up of the fabric, shoes, or accessories.",
-            "Show the finished outfit with a slow camera movement."
         ],
         "ctas": [
             "Save this video for your next outfit inspiration.",
             "Follow for more everyday outfit ideas and styling tips.",
-            "Which look is your favorite? Comment below.",
+            "Which look is your favorite? Tell us in the comments.",
             "Follow for simple Fashion and Lifestyle inspiration."
         ],
         "hashtags": [
@@ -121,46 +84,27 @@ CONTENT_PROFILES = {
         ],
         "hooks": [
             "Want to manage your money better? Start with these habits.",
-            "Three simple ways to become more organized with money.",
-            "Small spending habits can make a big difference."
+            "Small spending habits can make a big difference.",
+            "Here are practical ways to organize your money."
         ],
         "problems": [
             "Small daily expenses can make it difficult to follow a budget.",
             "Saving becomes harder when spending is not planned.",
             "Without tracking expenses, it is easy to lose control of a budget."
         ],
-        "advice": [
-            [
-                "Track your expenses for seven days.",
-                "Separate essential spending from unnecessary purchases.",
-                "Set a realistic savings goal."
-            ],
-            [
-                "Create a weekly spending limit.",
-                "Compare prices before buying.",
-                "Review your spending at the end of each week."
-            ],
-            [
-                "Review subscriptions you rarely use.",
-                "Wait before making unnecessary purchases.",
-                "Save a fixed amount whenever possible."
-            ]
-        ],
-        "visuals": [
-            "Show a person reviewing a simple budget.",
-            "Show a close-up of a notebook or expense tracker.",
-            "Show an example of comparing prices.",
-            "Show a simple savings goal on screen."
+        "ideas": [
+            "Track your expenses for seven days and identify unnecessary spending.",
+            "Set a weekly spending limit and review it at the end of the week.",
+            "Compare prices before buying and avoid unnecessary purchases.",
+            "Review subscriptions you rarely use and cancel what you do not need.",
+            "Set a realistic savings goal and make regular contributions."
         ],
         "ctas": [
             "Follow for practical money habits.",
             "Save this video and review your budget.",
             "Follow for more simple financial tips."
         ],
-        "hashtags": [
-            "#moneytips", "#savingmoney", "#budgeting",
-            "#finance", "#motymoney"
-        ]
+        "hashtags": ["#moneytips", "#savingmoney", "#budgeting", "#finance", "#motymoney"]
     },
 
     "motivation": {
@@ -171,45 +115,26 @@ CONTENT_PROFILES = {
         "hooks": [
             "Small actions repeated consistently can change your routine.",
             "Stop waiting for the perfect moment. Start with one step.",
-            "Three habits that can help you move forward."
+            "Here are habits that can help you move forward."
         ],
         "problems": [
             "Waiting for the perfect moment can prevent people from starting.",
             "Large goals can feel difficult without a clear first step.",
             "Comparing progress with others can reduce confidence."
         ],
-        "advice": [
-            [
-                "Choose one clear and realistic goal.",
-                "Work on it for a short time every day.",
-                "Review your progress instead of chasing perfection."
-            ],
-            [
-                "Create a simple daily routine.",
-                "Complete one important task before distractions.",
-                "Keep realistic promises to yourself."
-            ],
-            [
-                "Break a large goal into smaller tasks.",
-                "Focus on your own progress.",
-                "Review what you have achieved each week."
-            ]
-        ],
-        "visuals": [
-            "Show someone preparing for the day.",
-            "Show a close-up of a written goal.",
-            "Show a person completing a small task.",
-            "Show a positive final moment."
+        "ideas": [
+            "Choose one clear and realistic goal for this week.",
+            "Create a simple daily routine and follow it consistently.",
+            "Break a large goal into smaller tasks you can complete.",
+            "Focus on your own progress instead of comparing yourself with others.",
+            "Review what you have achieved and decide on your next step."
         ],
         "ctas": [
             "Follow for daily motivation.",
             "Save this reminder and take one step today.",
             "Follow for more personal growth ideas."
         ],
-        "hashtags": [
-            "#motivation", "#selfgrowth", "#mindset",
-            "#discipline", "#motymoney"
-        ]
+        "hashtags": ["#motivation", "#selfgrowth", "#mindset", "#discipline", "#motymoney"]
     },
 
     "productivity": {
@@ -219,7 +144,7 @@ CONTENT_PROFILES = {
         ],
         "hooks": [
             "Busy all day but still not finishing important tasks?",
-            "Try these three ways to organize your day.",
+            "Try these ways to organize your day.",
             "Being productive is not about doing everything at once."
         ],
         "problems": [
@@ -227,38 +152,19 @@ CONTENT_PROFILES = {
             "A long task list can hide the most important priorities.",
             "Switching between tasks can waste time and attention."
         ],
-        "advice": [
-            [
-                "Write down your three most important tasks.",
-                "Start with the task that matters most.",
-                "Work in focused blocks and take short breaks."
-            ],
-            [
-                "Plan tomorrow's tasks the evening before.",
-                "Turn off unnecessary notifications.",
-                "Group similar tasks together."
-            ],
-            [
-                "Set a realistic time limit for each task.",
-                "Keep your workspace organized.",
-                "Review your progress at the end of the day."
-            ]
-        ],
-        "visuals": [
-            "Show a daily planner or calendar.",
-            "Show someone organizing a workspace.",
-            "Show a focused work session.",
-            "Show completed tasks on a checklist."
+        "ideas": [
+            "Write down your three most important tasks before starting work.",
+            "Start with the task that matters most instead of checking every notification.",
+            "Work in focused blocks and take short breaks.",
+            "Plan tomorrow's tasks the evening before.",
+            "Review your progress at the end of the day."
         ],
         "ctas": [
             "Follow for smarter daily routines.",
             "Save these tips and try them tomorrow.",
             "Follow for practical productivity advice."
         ],
-        "hashtags": [
-            "#productivity", "#timemanagement", "#focus",
-            "#dailyhabits", "#motymoney"
-        ]
+        "hashtags": ["#productivity", "#timemanagement", "#focus", "#dailyhabits", "#motymoney"]
     },
 
     "business": {
@@ -269,45 +175,26 @@ CONTENT_PROFILES = {
         "hooks": [
             "Starting a business? Avoid this common beginner mistake.",
             "A good business starts with understanding customers.",
-            "Three ways to test a business idea."
+            "Here are simple ways to test a business idea."
         ],
         "problems": [
             "Creating a product without understanding customer needs can be risky.",
             "A business can struggle without a clear target audience.",
             "Spending too much before testing an idea increases risk."
         ],
-        "advice": [
-            [
-                "Identify one real problem customers have.",
-                "Ask potential customers what they need.",
-                "Test a simple solution before investing heavily."
-            ],
-            [
-                "Choose a specific target audience.",
-                "Research the problems they want to solve.",
-                "Improve your offer using feedback."
-            ],
-            [
-                "Start with a small test.",
-                "Calculate your costs before setting prices.",
-                "Review sales and customer feedback."
-            ]
-        ],
-        "visuals": [
-            "Show a person planning a business idea.",
-            "Show a simple product or service demonstration.",
-            "Show a customer feedback example.",
-            "Show a completed planning checklist."
+        "ideas": [
+            "Identify one real problem that potential customers want to solve.",
+            "Ask potential customers what they need before building an offer.",
+            "Test a simple version of your idea before investing heavily.",
+            "Choose a specific target audience and understand its needs.",
+            "Review customer feedback and improve your offer."
         ],
         "ctas": [
             "Follow for practical business lessons.",
             "Save this video if you are building a business.",
             "Follow for beginner-friendly business tips."
         ],
-        "hashtags": [
-            "#business", "#entrepreneurship", "#smallbusiness",
-            "#businessideas", "#motymoney"
-        ]
+        "hashtags": ["#business", "#entrepreneurship", "#smallbusiness", "#businessideas", "#motymoney"]
     },
 
     "general": {
@@ -322,44 +209,36 @@ CONTENT_PROFILES = {
             "Small problems can become bigger when ignored.",
             "Many people want change but do not know where to start."
         ],
-        "advice": [
-            [
-                "Identify one thing you want to improve.",
-                "Choose one useful action you can take today.",
-                "Review your progress regularly."
-            ],
-            [
-                "Set one realistic goal for this week.",
-                "Remove one distraction from your routine.",
-                "Check your progress at the end of the day."
-            ],
-            [
-                "Write down a problem you want to solve.",
-                "Choose the smallest useful first step.",
-                "Take action instead of postponing it."
-            ]
-        ],
-        "visuals": [
-            "Show the topic in a clear everyday setting.",
-            "Show a close-up demonstrating the main point.",
-            "Show the action being performed.",
-            "Show the completed result."
+        "ideas": [
+            "Identify one thing you want to improve.",
+            "Choose one useful action you can take today.",
+            "Set one realistic goal for this week.",
+            "Remove one distraction from your routine.",
+            "Review your progress at the end of the day."
         ],
         "ctas": [
             "Follow for more practical ideas.",
             "Save this video and try these steps.",
             "Follow for useful everyday tips."
         ],
-        "hashtags": [
-            "#dailytips", "#ideas", "#motymoney"
-        ]
+        "hashtags": ["#dailytips", "#ideas", "#motymoney"]
     }
 }
 
 
-# ============================================================
-# PROFILE DETECTION
-# ============================================================
+SCRIPT_STYLES = {
+    "practical": "Practical",
+    "motivational": "Motivational",
+    "intriguing": "Intriguing",
+    "combined": "Combined"
+}
+
+
+NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4,
+    "five": 5, "six": 6, "seven": 7, "eight": 8
+}
+
 
 def detect_profile(topic):
     text = str(topic).lower()
@@ -370,7 +249,6 @@ def detect_profile(topic):
             continue
 
         score = 0
-
         for keyword in profile["keywords"]:
             pattern = r"(?<!\w)" + re.escape(keyword) + r"(?!\w)"
             if re.search(pattern, text):
@@ -383,16 +261,6 @@ def detect_profile(topic):
 
     best = max(scores, key=scores.get)
     return best, CONTENT_PROFILES[best]
-
-
-# ============================================================
-# IDEA COUNT
-# ============================================================
-
-NUMBER_WORDS = {
-    "one": 1, "two": 2, "three": 3, "four": 4,
-    "five": 5, "six": 6, "seven": 7, "eight": 8
-}
 
 
 def detect_idea_count(topic):
@@ -408,13 +276,8 @@ def detect_idea_count(topic):
 
     value = match.group(1)
     count = int(value) if value.isdigit() else NUMBER_WORDS[value]
-
     return max(1, min(count, 8))
 
-
-# ============================================================
-# HASHTAGS
-# ============================================================
 
 def make_hashtags(topic, profile):
     tags = list(profile["hashtags"])
@@ -423,7 +286,6 @@ def make_hashtags(topic, profile):
     for word in words:
         if len(word) > 3:
             tag = "#" + word
-
             if tag not in tags:
                 tags.append(tag)
 
@@ -433,85 +295,76 @@ def make_hashtags(topic, profile):
     return list(dict.fromkeys(tags))[:5]
 
 
-# ============================================================
-# SCRIPT STYLES
-# ============================================================
-
-SCRIPT_STYLES = {
-    "practical": "Practical",
-    "motivational": "Motivational",
-    "intriguing": "Intriguing",
-    "combined": "Combined"
-}
-
-
 def choose_hook(profile, style):
+    hooks = list(profile["hooks"])
+
     if profile is CONTENT_PROFILES["fashion"]:
-        hooks = {
+        extra = {
             "motivational": [
-                "You do not need a completely new wardrobe to create a fresh look.",
-                "Wear what makes you feel comfortable and confident."
+                "Wear what makes you feel comfortable and confident.",
+                "You can create a fresh look with clothes you already own."
             ],
             "intriguing": [
                 "A small styling detail can change the whole outfit.",
                 "What happens when you combine simple pieces differently?"
             ]
         }
+        hooks.extend(extra.get(style, []))
 
-        candidates = hooks.get(style, profile["hooks"])
-    else:
-        candidates = profile["hooks"]
+    return random.choice(hooks)
 
-    return random.choice(candidates)
-
-
-# ============================================================
-# BUILD IDEA LIST
-# ============================================================
 
 def build_ideas(profile_name, profile, count):
     if profile_name == "fashion":
-        pool = profile["fashion_ideas"]
-    else:
-        pool = []
+        pool = list(profile["ideas"])
+        random.shuffle(pool)
+        selected = pool[:count]
 
-        for group in profile["advice"]:
-            for item in group:
-                if item not in pool:
-                    pool.append(item)
-
-        pool = [
+        return [
             {
-                "title": f"IDEA {index + 1}",
-                "voiceover": item,
-                "visual": profile["visuals"][index % len(profile["visuals"])]
+                "title": item["title"],
+                "voiceover": item["voiceover"],
+                "visual": item["visual"]
             }
-            for index, item in enumerate(pool)
+            for item in selected
         ]
 
-    if count > len(pool):
-        count = len(pool)
+    selected = random.sample(
+        profile["ideas"],
+        k=min(count, len(profile["ideas"]))
+    )
 
-    return random.sample(pool, count)
+    return [
+        {
+            "title": f"IDEA {index + 1}",
+            "voiceover": text,
+            "visual": (
+                "Show the main action clearly, followed by a close-up "
+                "and the finished result."
+            )
+        }
+        for index, text in enumerate(selected)
+    ]
 
-
-# ============================================================
-# STORYBOARD
-# ============================================================
 
 def build_storyboard(topic, duration, hook, problem, ideas, cta, profile):
     scenes = [
         {
             "title": "HOOK",
             "voiceover": hook,
-            "visual": profile["visuals"][0],
+            "visual": (
+                "Open with the strongest relevant visual. "
+                "Show the main subject immediately."
+            ),
             "screen_text": "WATCH THESE IDEAS"
         },
         {
             "title": "INTRODUCTION",
             "voiceover": problem,
-            "visual": profile["visuals"][1],
-            "screen_text": "HERE IS THE IDEA"
+            "visual": (
+                "Show the problem or situation described in the voiceover."
+            ),
+            "screen_text": "THE STYLE CHALLENGE"
         }
     ]
 
@@ -526,16 +379,43 @@ def build_storyboard(topic, duration, hook, problem, ideas, cta, profile):
     scenes.append({
         "title": "CALL TO ACTION",
         "voiceover": cta,
-        "visual": profile["visuals"][-1],
+        "visual": (
+            "Show the strongest final shot and leave space "
+            "for the end-screen text."
+        ),
         "screen_text": "FOLLOW FOR MORE"
     })
 
     total_scenes = len(scenes)
+
+    # Give the opening and ending enough time.
+    weights = [1.2, 1.0] + [1.0] * len(ideas) + [1.0]
+    total_weight = sum(weights)
+
+    raw_lengths = [
+        duration * weight / total_weight
+        for weight in weights
+    ]
+
+    lengths = [int(value) for value in raw_lengths]
+    remainder = duration - sum(lengths)
+
+    fractions = sorted(
+        range(total_scenes),
+        key=lambda index: raw_lengths[index] - lengths[index],
+        reverse=True
+    )
+
+    for index in fractions[:remainder]:
+        lengths[index] += 1
+
     storyboard = []
+    current_time = 0
 
     for index, scene in enumerate(scenes):
-        start_time = round(index * duration / total_scenes)
-        end_time = round((index + 1) * duration / total_scenes)
+        start_time = current_time
+        end_time = start_time + lengths[index]
+        current_time = end_time
 
         storyboard.append({
             "scene": index + 1,
@@ -555,13 +435,8 @@ def build_storyboard(topic, duration, hook, problem, ideas, cta, profile):
     return storyboard
 
 
-# ============================================================
-# SCRIPT GENERATION
-# ============================================================
-
 def generate_script(topic="Motivation", duration=30, style="combined"):
     topic = str(topic or "").strip()
-
     if not topic:
         topic = "Motivation"
 
@@ -576,26 +451,26 @@ def generate_script(topic="Motivation", duration=30, style="combined"):
         duration = 30
 
     style = str(style or "combined").lower()
-
     if style not in SCRIPT_STYLES:
         style = "combined"
 
     profile_name, profile = detect_profile(topic)
     count = detect_idea_count(topic)
 
-    ideas = build_ideas(profile_name, profile, count)
-
     hook = choose_hook(profile, style)
     problem = random.choice(profile["problems"])
     cta = random.choice(profile["ctas"])
 
+    ideas = build_ideas(profile_name, profile, count)
+
     if profile_name == "fashion":
         body_intro = (
             f"Looking for inspiration for {clean_topic}? "
-            "Here are outfit ideas you can adapt to your own style."
+            "These outfit combinations are easy to adapt to your own style."
         )
         ending = (
-            "Choose your favorite look and save this video for inspiration."
+            "Choose the look that suits you best. "
+            "Save this video so you can use these ideas later."
         )
     else:
         body_intro = (
@@ -604,10 +479,7 @@ def generate_script(topic="Motivation", duration=30, style="combined"):
         )
         ending = "Choose one idea and put it into practice today."
 
-    body_parts = [
-        body_intro,
-        f"Here are {len(ideas)} ideas:"
-    ]
+    body_parts = [body_intro, "Here are the ideas:"]
 
     for index, idea in enumerate(ideas, start=1):
         body_parts.append(
@@ -627,17 +499,7 @@ def generate_script(topic="Motivation", duration=30, style="combined"):
         profile
     )
 
-    complete_voiceover = " ".join([
-        hook,
-        problem,
-        body,
-        cta
-    ])
-
-    word_count = len(
-        re.findall(r"\b[\w'-]+\b", complete_voiceover)
-    )
-
+    word_count = len(re.findall(r"\b[\w'-]+\b", body))
     estimated_voiceover_seconds = round(word_count / 2.5)
 
     return {
@@ -655,10 +517,6 @@ def generate_script(topic="Motivation", duration=30, style="combined"):
         "estimated_voiceover_seconds": estimated_voiceover_seconds
     }
 
-
-# ============================================================
-# CONSOLE OUTPUT
-# ============================================================
 
 def print_script(script):
     print("\n--- MOTY VIDEO SCRIPT ---")
@@ -696,5 +554,4 @@ if __name__ == "__main__":
         duration=30,
         style="combined"
     )
-
     print_script(example)
