@@ -1,4 +1,3 @@
-
 from datetime import datetime
 
 from config import (
@@ -29,7 +28,7 @@ def show_daily_plan():
     print("- Analyze content performance")
     print("- Find new content ideas")
     print("- Prepare video scripts")
-    print("- Review TikTok accounts")
+    print("- Review TikTok account")
     print(f"- Report every {REPORT_INTERVAL_DAYS} days")
 
     print("\nAutomatic posting: DISABLED")
@@ -48,9 +47,10 @@ def create_script():
     topic = input("Enter video topic: ").strip()
 
     if not topic:
-        topic = "Motivation"
+        topic = "Fashion and Lifestyle"
 
-    scripts.print_script(topic)
+    script = scripts.generate_script(topic)
+    scripts.print_script(script)
 
 
 def show_analytics():
@@ -63,12 +63,9 @@ def show_accounts():
 
 def record_video_stats():
     print("\n--- Record Video Statistics ---")
+    print(f"Account: {TIKTOK_USERNAME}")
 
-    username = input("TikTok username: ").strip()
     topic = input("Video topic: ").strip()
-
-    if not username:
-        username = TIKTOK_USERNAME
 
     if not topic:
         topic = "General"
@@ -80,7 +77,7 @@ def record_video_stats():
         shares = int(input("Shares: "))
 
         analytics.record_video(
-            username,
+            TIKTOK_USERNAME,
             topic,
             views,
             likes,
