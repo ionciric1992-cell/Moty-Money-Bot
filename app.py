@@ -349,6 +349,7 @@ def ideas_page():
 # VIDEO SCRIPTS
 # ==================================================
 
+
 @app.route("/scripts", methods=["GET", "POST"])
 def scripts_page():
     result = None
@@ -357,6 +358,7 @@ def scripts_page():
 
     if request.method == "POST":
         topic = request.form.get("topic", "").strip()
+
         try:
             selected_duration = int(request.form.get("duration", "30"))
             if selected_duration not in (30, 45, 60):
@@ -372,6 +374,7 @@ def scripts_page():
                 result = scripts.generate_script(
                     topic, selected_duration, selected_style
                 )
+
         except (ValueError, TypeError):
             selected_duration = 30
             selected_style = "combined"
@@ -381,17 +384,24 @@ def scripts_page():
         """
         <div class="card">
             <h2>Video Script Generator</h2>
+
             <form method="POST">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="csrf_token"
+                       value="{{ csrf_token() }}">
+
                 <label>Video topic</label>
-                <input name="topic" placeholder="Enter video topic"
-                       value="{{ request.form.get('topic', '') }}" required>
+                <input name="topic"
+                       placeholder="Enter video topic"
+                       value="{{ request.form.get('topic', '') }}"
+                       required>
+
                 <label>Video duration</label>
                 <select name="duration">
                     <option value="30" {% if selected_duration == 30 %}selected{% endif %}>30 seconds</option>
                     <option value="45" {% if selected_duration == 45 %}selected{% endif %}>45 seconds</option>
                     <option value="60" {% if selected_duration == 60 %}selected{% endif %}>60 seconds</option>
                 </select>
+
                 <label>Script style</label>
                 <select name="style">
                     <option value="practical" {% if selected_style == "practical" %}selected{% endif %}>Practical — useful tips</option>
@@ -399,32 +409,53 @@ def scripts_page():
                     <option value="intriguing" {% if selected_style == "intriguing" %}selected{% endif %}>Intriguing — curiosity</option>
                     <option value="combined" {% if selected_style == "combined" %}selected{% endif %}>Combined — mixed style</option>
                 </select>
+
                 <button class="button">Generate Script</button>
             </form>
         </div>
+
         {% if result %}
         <div class="card">
             <h2>Generated Video Script</h2>
             <h3>{{ result.topic }}</h3>
             <p><strong>Duration:</strong> {{ result.duration_seconds }} seconds</p>
             <p><strong>Style:</strong> {{ result.style_name }}</p>
-            <p><strong>HOOK:</strong></p><p>{{ result.hook }}</p>
+
+            <p><strong>HOOK:</strong></p>
+            <p>{{ result.hook }}</p>
+
             <p><strong>BODY:</strong></p>
             <div style="white-space: pre-line;">{{ result.body }}</div>
-            <p><strong>CALL TO ACTION:</strong></p><p>{{ result.cta }}</p>
-            <p><strong>HASHTAGS:</strong></p><p>{{ result.hashtags|join(" ") }}</p>
+
+            <p><strong>CALL TO ACTION:</strong></p>
+            <p>{{ result.cta }}</p>
+
+            <p><strong>HASHTAGS:</strong></p>
+            <p>{{ result.hashtags }}</p>
         </div>
+
         <div class="card">
             <h2>Video Storyboard</h2>
+
             {% if result.storyboard %}
                 {% for scene in result.storyboard %}
                 <div class="file-item">
                     <h3>Scene {{ scene.scene }}: {{ scene.title }}</h3>
-                    <p><strong>Time:</strong> {{ scene.start_time }}–{{ scene.end_time }} sec</p>
-                    <p><strong>Voiceover:</strong><br>{{ scene.voiceover }}</p>
-                    <p><strong>Visual direction:</strong><br>{{ scene.visual }}</p>
-                    <p><strong>On-screen text:</strong><br>{{ scene.screen_text }}</p>
-                    <p><strong>Transition:</strong><br>{{ scene.transition }}</p>
+
+                    <p><strong>Time:</strong>
+                    {{ scene.time }}</p>
+
+                    <p><strong>Voiceover:</strong><br>
+                    {{ scene.voiceover }}</p>
+
+                    <p><strong>Visual direction:</strong><br>
+                    {{ scene.visual_direction }}</p>
+
+                    <p><strong>On-screen text:</strong><br>
+                    {{ scene.on_screen_text }}</p>
+
+                    <p><strong>Transition:</strong><br>
+                    {{ scene.transition }}</p>
                 </div>
                 {% endfor %}
             {% else %}
@@ -437,7 +468,6 @@ def scripts_page():
         selected_duration=selected_duration,
         selected_style=selected_style,
     )
-
 
 # ==================================================
 # VIDEO STUDIO — UPLOAD, ANALYSIS, VERTICAL EDITING
