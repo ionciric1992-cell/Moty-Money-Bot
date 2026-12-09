@@ -230,9 +230,15 @@ def _fashion_topic_type(topic):
 
 
 def make_hashtags(topic, profile=None):
-    """Return relevant hashtags for the selected profile."""
+    """Return exactly five unique hashtags."""
     profile = profile or detect_profile(topic)
-    tags = list(profile.get("hashtags", CONTENT_PROFILES["general"]["hashtags"]))
+
+    tags = list(
+        profile.get(
+            "hashtags",
+            CONTENT_PROFILES["general"]["hashtags"]
+        )
+    )
 
     words = re.findall(r"[a-zA-Z0-9]+", str(topic or "").lower())
 
@@ -242,7 +248,24 @@ def make_hashtags(topic, profile=None):
             if tag not in tags:
                 tags.append(tag)
 
-    return " ".join(tags[:8])
+    fallback_tags = [
+        "#fashion",
+        "#lifestyle",
+        "#style",
+        "#dailyinspiration",
+        "#contentideas",
+        "#tips",
+        "#inspiration",
+    ]
+
+    for tag in fallback_tags:
+        if tag not in tags:
+            tags.append(tag)
+
+        if len(tags) >= 5:
+            break
+
+    return " ".join(tags[:5])
 
 
 def _get_fashion_items(topic):
