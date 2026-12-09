@@ -39,7 +39,10 @@ class TestMotyBot(unittest.TestCase):
     def test_script_has_five_hashtags(self):
         result = scripts.generate_script("Success")
 
-        self.assertEqual(len(result["hashtags"]), 5)
+        self.assertEqual(
+    sum(tag.startswith("#") for tag in result["hashtags"].split()),
+    5
+        )
 
     def test_analytics_record_video(self):
         with tempfile.TemporaryDirectory() as temp_dir:
