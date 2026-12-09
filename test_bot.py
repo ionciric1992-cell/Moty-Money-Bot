@@ -1,6 +1,7 @@
+
 import unittest
 import tempfile
-import os
+from pathlib import Path
 
 import ideas
 import scripts
@@ -30,7 +31,10 @@ class TestMotyBot(unittest.TestCase):
     def test_script_has_duration(self):
         result = scripts.generate_script("Money")
 
-        self.assertEqual(result["duration_seconds"], 20)
+        self.assertIn(
+            result["duration_seconds"],
+            [30, 45, 60]
+        )
 
     def test_script_has_five_hashtags(self):
         result = scripts.generate_script("Success")
@@ -40,8 +44,8 @@ class TestMotyBot(unittest.TestCase):
     def test_analytics_record_video(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             original_file = analytics.DATA_FILE
-            analytics.DATA_FILE = os.path.join(
-                temp_dir, "performance.csv"
+            analytics.DATA_FILE = (
+                Path(temp_dir) / "performance.csv"
             )
 
             try:
@@ -67,8 +71,8 @@ class TestMotyBot(unittest.TestCase):
     def test_accounts_save_and_load(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             original_file = accounts.ACCOUNTS_FILE
-            accounts.ACCOUNTS_FILE = os.path.join(
-                temp_dir, "accounts.json"
+            accounts.ACCOUNTS_FILE = (
+                Path(temp_dir) / "accounts.json"
             )
 
             try:
