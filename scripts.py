@@ -327,91 +327,86 @@ def _build_fashion_body(topic, items, content_type):
 
 
 def _make_storyboard(topic, hook, items, content_type, duration, cta):
-    """Create a storyboard with one scene for each of the five points."""
     scenes = []
 
-    intro_start = 3
-    points_start = 5
-    cta_duration = 5
-    points_duration = duration - points_start - cta_duration
-    seconds_per_point = points_duration / 5
+    def add_scene(number, start, end, title, voiceover, visual, screen_text, transition):
+        scenes.append({
+            "scene": number,
+            "start_time": start,
+            "end_time": end,
+            "time": f"{start}–{end} sec",
+            "title": title,
+            "voiceover": voiceover,
+            "visual_direction": visual,
+            "visual": visual,
+            "on_screen_text": screen_text,
+            "screen_text": screen_text,
+            "transition": transition,
+        })
 
-    scenes.append({
-        "scene": 1,
-        "title": "HOOK",
-        "time": f"0–{intro_start} sec",
-        "voiceover": hook,
-        "visual_direction": (
-            "Open with the strongest relevant fashion visual. "
-            "Show the main subject immediately."
-        ),
-        "on_screen_text": "WATCH THIS",
-        "transition": "Quick cut",
-    })
+    add_scene(
+        1, 0, 3,
+        "Hook",
+        hook,
+        "Show the main fashion problem or result immediately.",
+        hook,
+        "Quick opening"
+    )
 
-    scenes.append({
-        "scene": 2,
-        "title": "INTRODUCTION",
-        "time": f"{intro_start}–{points_start} sec",
-        "voiceover": (
-            "Let's look at five practical points "
-            "to improve your everyday style."
-            if content_type != "mistakes"
-            else "Here are five common style mistakes "
-                 "and simple ways to fix them."
-        ),
-        "visual_direction": (
-            "Show a short preview of the outfits or "
-            "style examples covered in the video."
-        ),
-        "on_screen_text": (
-            "5 STYLE MISTAKES"
-            if content_type == "mistakes"
-            else "5 STYLE TIPS"
-        ),
-        "transition": "Smooth cut",
-    })
+    add_scene(
+        2, 3, 5,
+        "Introduction",
+        f"Today: {topic}.",
+        "Show the creator on camera or a relevant outfit.",
+        topic,
+        "Cut"
+    )
+
+    point_start = 5
+    point_end = max(point_start, duration - 5)
+    total_points = len(items)
+    boundaries = [
+        round(point_start + (point_end - point_start) * i / total_points)
+        for i in range(total_points + 1)
+    ]
 
     for index, item in enumerate(items):
-        start = points_start + round(index * seconds_per_point)
-        end = points_start + round((index + 1) * seconds_per_point)
+        start = boundaries[index]
+        end = boundaries[index + 1]
 
         if content_type == "mistakes":
+            title = item["title"]
             voiceover = (
-                f"Mistake {index + 1}: "
-                f"{item['mistake']} "
+                f"Mistake {index + 1}: {item['mistake']} "
                 f"Fix: {item['fix']}"
             )
             visual = item["visual"]
-            title = item["title"]
-
         else:
+            title = item["title"]
             voiceover = item["voiceover"]
             visual = item["visual"]
-            title = item["title"]
 
-        scenes.append({
-            "scene": index + 3,
-            "title": title,
-            "time": f"{start}–{end} sec",
-            "voiceover": voiceover,
-            "visual_direction": visual,
-            "on_screen_text": title,
-            "transition": "Smooth cut",
-        })
+        add_scene(
+            index + 3,
+            start,
+            end,
+            title,
+            voiceover,
+            visual,
+            title,
+            "Smooth cut"
+        )
 
-    scenes.append({
-        "scene": 8,
-        "title": "CALL TO ACTION",
-        "time": f"{duration - cta_duration}–{duration} sec",
-        "voiceover": cta,
-        "visual_direction": (
-            "Show the strongest final outfit or visual. "
-            "Leave space for the end-screen text."
-        ),
-        "on_screen_text": "FOLLOW FOR MORE",
-        "transition": "End screen",
-    })
+    add_scene(
+        total_points + 3,
+        duration - 5,
+        duration,
+        "Call to action",
+        cta,
+        "Show the final outfit and invite viewers to follow.",
+        cta,
+        "Fade out"
+    )
 
     return scenes
 
