@@ -570,6 +570,16 @@ def video_studio():
         <div class="card">
             <h2>Edited Vertical Videos</h2>
             {% if edited_files %}
+                <form method="POST"
+                      action="/video-studio/delete-edited-all"
+                      onsubmit="return confirm('Are you sure you want to delete ALL edited videos? This action cannot be undone.');">
+                    <input type="hidden" name="csrf_token"
+                           value="{{ csrf_token() }}">
+                    <button class="button" type="submit">
+                        Delete all edited videos
+                    </button>
+                </form>
+
                 {% for file in edited_files %}
                 <div class="file-item">
                     <p><strong>{{ file.filename }}</strong></p>
@@ -677,6 +687,37 @@ def download_edited_video(filename):
     except OSError:
         app.logger.exception("Could not send edited video")
         return "Could not download the edited video.", 500
+
+
+@app.route("/video-studio/delete-edited-all", methods=["POST"])
+def delete_all_edited_videos_page():
+    try:
+        result = video_editor.delete_all_edited_videos()
+        deleted_count = result.get("deleted_count", 0)
+        errors = result.get("errors", [])
+
+        if errors:
+            flash(
+                f"Deleted {deleted_count} edited video(s). "
+                f"Failed to delete {len(errors)} file(s).",
+                "error",
+            )
+        else:
+            flash(
+                f"Successfully deleted {deleted_count} edited video(s).",
+                "success",
+            )
+
+    except Exception:
+        app.logger.exception(
+            "Bulk deletion of edited videos failed"
+        )
+        flash(
+            "Could not delete edited videos. Check Railway logs.",
+            "error",
+        )
+
+    return redirect("/video-studio")
 
 
 @app.route("/video-studio/delete", methods=["POST"])
