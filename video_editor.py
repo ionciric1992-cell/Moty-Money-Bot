@@ -371,3 +371,30 @@ def get_edited_video(filename):
         raise ValueError("Edited video was not found.")
 
     return path
+
+def delete_all_edited_videos():
+    """Delete all generated MP4 videos from the edited directory."""
+    initialize_editor()
+
+    deleted_count = 0
+    errors = []
+
+    for path in EDITED_DIR.iterdir():
+        if (
+            path.is_file()
+            and re.fullmatch(r"[0-9a-f]{32}\.mp4", path.name)
+        ):
+            try:
+                path.unlink()
+                deleted_count += 1
+            except OSError:
+                logger.exception(
+                    "Could not delete edited video: %s",
+                    path.name,
+                )
+                errors.append(path.name)
+
+    return {
+        "deleted_count": deleted_count,
+        "errors": errors,
+    }
