@@ -79,13 +79,11 @@ def inspect_video(input_path):
 
     except subprocess.CalledProcessError as error:
         details = (error.stderr or "").strip()
-
         logger.error(
             "FFprobe failed for %s: %s",
             input_path.name,
             details[-2000:],
         )
-
         raise ValueError(
             "FFprobe could not read this video. "
             "Check the video file and its encoding."
@@ -93,14 +91,12 @@ def inspect_video(input_path):
 
     except FileNotFoundError as error:
         logger.exception("FFprobe executable is missing")
-
         raise ValueError(
             "FFprobe is not installed in the Railway service."
         ) from error
 
     try:
         data = json.loads(result.stdout or "{}")
-
     except json.JSONDecodeError as error:
         raise ValueError(
             "FFprobe returned invalid video information."
@@ -127,10 +123,9 @@ def inspect_video(input_path):
     if width <= 0 or height <= 0:
         raise ValueError("The video dimensions are invalid.")
 
-    # Detect phone camera rotation metadata.
     rotation = 0
-
     tags = stream.get("tags", {})
+
     if "rotate" in tags:
         try:
             rotation = float(tags["rotate"])
@@ -147,7 +142,6 @@ def inspect_video(input_path):
 
     rotation = int(round(rotation)) % 360
 
-    # FFmpeg automatically applies supported display rotation.
     if rotation in (90, 270):
         display_width = height
         display_height = width
@@ -174,46 +168,38 @@ def create_vertical_video(filename):
     is_landscape = width > height
 
     output_filename = f"{uuid.uuid4().hex}.mp4"
-
     output_path = EDITED_DIR / output_filename
+    temporary_path = EDITED_DIR / f"{uuid.uuid4().hex}.tmp.mp4"
 
-    temporary_path = (
-        EDITED_DIR / f"{uuid.uuid4().hex}.tmp.mp4"
+    color_filter = (
+        "eq=brightness=0.02:contrast=1.06:saturation=1.08"
     )
 
     if is_landscape:
-
-        # Horizontal video:
-        # Low-resolution background blur to reduce RAM usage.
         filter_complex = (
             "[0:v:0]split=2[bgsrc][fgsrc];"
-
             "[bgsrc]"
             "scale=270:480:"
             "force_original_aspect_ratio=increase,"
             "crop=270:480,"
             "boxblur=8:1,"
             "scale=1080:1920[bg];"
-
             "[fgsrc]"
             "scale=1080:1920:"
-            "force_original_aspect_ratio=decrease[fg];"
-
+            "force_original_aspect_ratio=decrease,"
+            f"{color_filter}[fg];"
             "[bg][fg]"
             "overlay=(W-w)/2:(H-h)/2,"
             "setsar=1,"
             "fps=30,"
             "format=yuv420p[v]"
         )
-
     else:
-
-        # Portrait video:
-        # Preserve original composition without background blur.
         video_filter = (
             "scale=1080:1920:"
             "force_original_aspect_ratio=decrease,"
             "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,"
+            f"{color_filter},"
             "setsar=1,"
             "fps=30,"
             "format=yuv420p"
@@ -224,10 +210,8 @@ def create_vertical_video(filename):
         "-hide_banner",
         "-loglevel", "error",
         "-y",
-
         "-filter_threads", "1",
         "-filter_complex_threads", "1",
-
         "-i", str(input_path),
     ]
 
@@ -236,7 +220,6 @@ def create_vertical_video(filename):
             "-filter_complex", filter_complex,
             "-map", "[v]",
         ])
-
     else:
         command.extend([
             "-vf", video_filter,
@@ -245,18 +228,15 @@ def create_vertical_video(filename):
 
     command.extend([
         "-map", "0:a:0?",
-
         "-c:v", "libx264",
         "-preset", "ultrafast",
         "-crf", "26",
+        "-pix_fmt", "yuv420p",
         "-threads", "1",
-
         "-c:a", "aac",
         "-b:a", "128k",
-
         "-movflags", "+faststart",
         "-f", "mp4",
-
         str(temporary_path),
     ])
 
@@ -291,7 +271,6 @@ def create_vertical_video(filename):
                 "Video export produced an empty file."
             )
 
-        # Publish the completed file only after successful encoding.
         temporary_path.replace(output_path)
 
         logger.info(
@@ -315,7 +294,6 @@ def create_vertical_video(filename):
             "FFmpeg timed out while processing %s",
             input_path.name,
         )
-
         raise ValueError(
             "Video processing timed out. "
             "Try a shorter or smaller video."
@@ -323,7 +301,6 @@ def create_vertical_video(filename):
 
     except subprocess.CalledProcessError as error:
         stderr = (error.stderr or "").strip()
-
         diagnostic = (
             stderr[-2000:]
             if stderr
@@ -344,7 +321,6 @@ def create_vertical_video(filename):
 
     except FileNotFoundError as error:
         logger.exception("FFmpeg executable is missing")
-
         raise ValueError(
             "FFmpeg is not installed in the Railway service."
         ) from error
@@ -366,7 +342,6 @@ def list_edited_videos():
     results = []
 
     for path in EDITED_DIR.iterdir():
-
         if (
             path.is_file()
             and re.fullmatch(r"[0-9a-f]{32}\.mp4", path.name)
