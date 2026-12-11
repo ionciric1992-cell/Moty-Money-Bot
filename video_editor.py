@@ -214,7 +214,9 @@ def _validate_ai_segments(segments, source_duration):
                 f"AI segment {index} is too short. Minimum is {MIN_SEGMENT_DURATION} seconds."
             )
         total_duration += length
-        validated.append({"start": start, "end": end})
+        caption = str(segment.get("caption", "")).strip()
+        caption = re.sub(r"[\r\n]+", " ", caption)[:36]
+        validated.append({"start": start, "end": end, "caption": caption})
 
     if total_duration > MAX_AI_EDIT_DURATION:
         raise ValueError(
@@ -227,9 +229,8 @@ def _validate_ai_segments(segments, source_duration):
 def create_ai_edited_video(filename, segments):
     """Create a low-memory AI montage with short fade transitions between clips.
 
-    Each source interval is rendered separately to keep memory use low. A brief
-    fade to/from black is applied at each clip boundary, with matching audio
-    fades where the source has an audio track.
+    Each source interval is rendered separately to keep memory use low.
+    Segments are joined with direct cuts; no fade-to-black is applied.
     """
     initialize_editor()
     input_path = validate_video(filename)
@@ -275,27 +276,14 @@ def create_ai_edited_video(filename, segments):
                 command.extend(["-map", "0:a:0?"])
 
             segment_duration = end_time - start_time
-            fade_duration = min(0.18, segment_duration / 4.0)
-            fade_out_start = max(0.0, segment_duration - fade_duration)
 
             segment_video_filter = video_filter_template.format(
                 start=start_time, end=end_time
             )
 
-            # Add restrained English on-screen text to selected moments.
-            # Text is placed near the top safe area and never replaces footage.
-            caption_by_index = {}
-            if len(selected) == 1:
-                caption_by_index[0] = "STRENGTH & GRACE"
-            elif len(selected) == 2:
-                caption_by_index[0] = "STRENGTH & GRACE"
-                caption_by_index[1] = "FOLLOW FOR MORE"
-            else:
-                caption_by_index[0] = "STRENGTH & GRACE"
-                caption_by_index[len(selected) // 2] = "FIND YOUR FLOW"
-                caption_by_index[len(selected) - 1] = "FOLLOW FOR MORE"
-
-            caption = caption_by_index.get(index)
+            # Use the AI-suggested caption for this selected source interval.
+            # Text is overlaid on the actual footage, never on a blank card.
+            caption = str(segment.get("caption", "")).strip()[:36]
             if caption:
                 caption_path = EDITED_DIR / f"{work_id}.caption{index}.txt"
                 caption_path.write_text(caption, encoding="utf-8")
@@ -319,9 +307,7 @@ def create_ai_edited_video(filename, segments):
                 command.extend([
                     "-af",
                     f"atrim=start={start_time:.3f}:end={end_time:.3f},"
-                    "asetpts=PTS-STARTPTS,"
-                    f"afade=t=in:st=0:d={fade_duration:.3f},"
-                    f"afade=t=out:st={fade_out_start:.3f}:d={fade_duration:.3f}",
+                    "asetpts=PTS-STARTPTS",
                     "-ar", "48000",
                     "-ac", "2",
                     "-c:a", "aac",
