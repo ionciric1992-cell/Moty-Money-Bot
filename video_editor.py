@@ -225,11 +225,8 @@ def _validate_ai_segments(segments, source_duration):
 
 
 def create_ai_edited_video(filename, segments):
-    """Join selected original-video intervals into a vertical AI-assisted montage.
-
-    Expected segments: [{"start": 2.0, "end": 6.5}, ...], in source-video seconds.
-    The current AI prose report is not parsed automatically; a structured
-    timestamp edit plan must be supplied by the analysis layer.
+    """Create a low-memory montage by rendering each selected source interval
+    separately, then joining the matching MP4 files without re-encoding.
     """
     initialize_editor()
     input_path = validate_video(filename)
@@ -238,63 +235,101 @@ def create_ai_edited_video(filename, segments):
 
     output_filename = f"{uuid.uuid4().hex}.mp4"
     output_path = EDITED_DIR / output_filename
-    temporary_path = EDITED_DIR / f"{uuid.uuid4().hex}.tmp.mp4"
+    work_id = uuid.uuid4().hex
+    temporary_output = EDITED_DIR / f"{work_id}.tmp.mp4"
+    concat_list = EDITED_DIR / f"{work_id}.concat.txt"
+    segment_paths = []
 
-    filters = []
-    video_labels = []
-    audio_labels = []
-
-    for index, segment in enumerate(selected):
-        start, end = segment["start"], segment["end"]
-        trimmed_label = f"trimmed{index}"
-        video_label = f"v{index}"
-        filters.append(
-            f"[0:v]trim=start={start:.3f}:end={end:.3f},"
-            f"setpts=PTS-STARTPTS[{trimmed_label}]"
-        )
-        filters.append(_make_vertical_filter(f"[{trimmed_label}]", video_label))
-        video_labels.append(f"[{video_label}]")
-
-        if has_audio:
-            audio_label = f"a{index}"
-            filters.append(
-                f"[0:a]atrim=start={start:.3f}:end={end:.3f},"
-                f"asetpts=PTS-STARTPTS[{audio_label}]"
-            )
-            audio_labels.append(f"[{audio_label}]")
-
-    if len(video_labels) == 1:
-        filters.append(f"{video_labels[0]}null[vout]")
-    else:
-        filters.append(
-            "".join(video_labels)
-            + f"concat=n={len(video_labels)}:v=1:a=0[vout]"
-        )
-
-    if has_audio:
-        if len(audio_labels) == 1:
-            filters.append(f"{audio_labels[0]}anull[aout]")
-        else:
-            filters.append(
-                "".join(audio_labels)
-                + f"concat=n={len(audio_labels)}:v=0:a=1[aout]"
-            )
-
-    command = [
-        "ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostdin", "-y",
-        "-i", str(input_path), "-filter_complex", ";".join(filters),
-        "-map", "[vout]",
-    ]
-    if has_audio:
-        command.extend(["-map", "[aout]"])
-    command.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"])
-    if has_audio:
-        command.extend(["-c:a", "aac", "-b:a", "192k"])
-    command.extend(["-movflags", "+faststart", str(temporary_path)])
+    # A simple fit-and-pad filter avoids the two full-resolution split/blur
+    # branches that caused high memory use in the previous montage graph.
+    video_filter_template = (
+        "trim=start={start:.3f}:end={end:.3f},"
+        "setpts=PTS-STARTPTS,"
+        "scale=1080:1920:force_original_aspect_ratio=decrease,"
+        "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,"
+        "setsar=1,fps=30,format=yuv420p"
+    )
 
     try:
-        _run_ffmpeg(command, temporary_path)
-        temporary_path.replace(output_path)
+        # Render one segment at a time. This keeps only one video filter graph
+        # active instead of processing all selected segments in parallel.
+        for index, segment in enumerate(selected):
+            start_time = segment["start"]
+            end_time = segment["end"]
+            segment_path = EDITED_DIR / f"{work_id}.segment{index}.mp4"
+            segment_paths.append(segment_path)
+
+            command = [
+                "ffmpeg", "-hide_banner", "-loglevel", "warning",
+                "-nostdin", "-y",
+                "-filter_threads", "1",
+                "-threads", "1",
+                "-i", str(input_path),
+                "-map", "0:v:0",
+            ]
+            if has_audio:
+                command.extend(["-map", "0:a:0?"])
+
+            command.extend([
+                "-vf", video_filter_template.format(
+                    start=start_time, end=end_time
+                ),
+            ])
+            if has_audio:
+                command.extend([
+                    "-af",
+                    f"atrim=start={start_time:.3f}:end={end_time:.3f},"
+                    "asetpts=PTS-STARTPTS",
+                    "-ar", "48000",
+                    "-ac", "2",
+                    "-c:a", "aac",
+                    "-b:a", "128k",
+                ])
+
+            command.extend([
+                "-c:v", "libx264",
+                "-preset", "ultrafast",
+                "-crf", "24",
+                "-pix_fmt", "yuv420p",
+                "-r", "30",
+                "-threads", "1",
+                "-movflags", "+faststart",
+                str(segment_path),
+            ])
+            _run_ffmpeg(command, segment_path)
+
+        # All segment files have identical video/audio encoding parameters,
+        # so the concat demuxer can join them without another expensive encode.
+        with concat_list.open("w", encoding="utf-8") as handle:
+            for segment_path in segment_paths:
+                handle.write(f"file '{segment_path.as_posix()}'\n")
+
+        concat_command = [
+            "ffmpeg", "-hide_banner", "-loglevel", "warning",
+            "-nostdin", "-y",
+            "-threads", "1",
+            "-f", "concat",
+            "-safe", "0",
+            "-i", str(concat_list),
+            "-map", "0:v:0",
+        ]
+        if has_audio:
+            concat_command.extend(["-map", "0:a:0?"])
+        concat_command.extend([
+            "-c", "copy",
+            "-movflags", "+faststart",
+            str(temporary_output),
+        ])
+        _run_ffmpeg(concat_command, temporary_output)
+
+        # Confirm that the exported file can be read before publishing it.
+        actual_duration, output_has_audio = _probe_video(temporary_output)
+        if has_audio and not output_has_audio:
+            raise ValueError("The montage was created but its audio track is missing.")
+        if actual_duration <= 0:
+            raise ValueError("The montage was created with an invalid duration.")
+
+        temporary_output.replace(output_path)
         return {
             "original_filename": filename,
             "edited_filename": output_filename,
@@ -307,14 +342,15 @@ def create_ai_edited_video(filename, segments):
             "edit_mode": "ai_selected_source_segments",
             "segments_used": len(selected),
             "source_segments": selected,
-            "duration_seconds": round(total_duration, 2),
+            "duration_seconds": round(actual_duration, 2),
         }
     finally:
-        if temporary_path.exists():
-            try:
-                temporary_path.unlink()
-            except OSError:
-                logger.exception("Could not remove temporary video file.")
+        for path in [temporary_output, concat_list, *segment_paths]:
+            if path.exists():
+                try:
+                    path.unlink()
+                except OSError:
+                    logger.exception("Could not remove temporary montage file: %s", path)
 
 
 def list_edited_videos():
