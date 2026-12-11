@@ -315,19 +315,46 @@ def create_ai_edited_video(filename, segments):
         ]
         if has_audio:
             concat_command.extend(["-map", "0:a:0?"])
+        # Re-encode the joined result instead of stream-copying it. This
+        # normalizes timestamps from independently rendered segments and
+        # prevents the concat demuxer from shortening the final montage.
         concat_command.extend([
-            "-c", "copy",
+            "-fflags", "+genpts",
+            "-avoid_negative_ts", "make_zero",
+            "-c:v", "libx264",
+            "-preset", "ultrafast",
+            "-crf", "24",
+            "-pix_fmt", "yuv420p",
+            "-r", "30",
+            "-threads", "1",
+        ])
+        if has_audio:
+            concat_command.extend([
+                "-c:a", "aac",
+                "-b:a", "128k",
+                "-ar", "48000",
+                "-ac", "2",
+            ])
+        concat_command.extend([
             "-movflags", "+faststart",
             str(temporary_output),
         ])
         _run_ffmpeg(concat_command, temporary_output)
 
-        # Confirm that the exported file can be read before publishing it.
+        # Confirm the result is readable and its duration matches the sum
+        # of the selected intervals. Never publish a silently shortened file.
         actual_duration, output_has_audio = _probe_video(temporary_output)
         if has_audio and not output_has_audio:
             raise ValueError("The montage was created but its audio track is missing.")
         if actual_duration <= 0:
             raise ValueError("The montage was created with an invalid duration.")
+        duration_difference = abs(actual_duration - total_duration)
+        if duration_difference > 0.40:
+            raise ValueError(
+                "The montage duration does not match the selected segments "
+                f"(expected {total_duration:.2f}s, got {actual_duration:.2f}s). "
+                "The file was not saved to the edited videos list."
+            )
 
         temporary_output.replace(output_path)
         return {
