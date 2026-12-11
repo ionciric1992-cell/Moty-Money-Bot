@@ -225,8 +225,11 @@ def _validate_ai_segments(segments, source_duration):
 
 
 def create_ai_edited_video(filename, segments):
-    """Create a low-memory montage by rendering each selected source interval
-    separately, then joining the matching MP4 files without re-encoding.
+    """Create a low-memory AI montage with short fade transitions between clips.
+
+    Each source interval is rendered separately to keep memory use low. A brief
+    fade to/from black is applied at each clip boundary, with matching audio
+    fades where the source has an audio track.
     """
     initialize_editor()
     input_path = validate_video(filename)
@@ -270,16 +273,27 @@ def create_ai_edited_video(filename, segments):
             if has_audio:
                 command.extend(["-map", "0:a:0?"])
 
-            command.extend([
-                "-vf", video_filter_template.format(
+            segment_duration = end_time - start_time
+            fade_duration = min(0.18, segment_duration / 4.0)
+            fade_out_start = max(0.0, segment_duration - fade_duration)
+
+            segment_video_filter = (
+                video_filter_template.format(
                     start=start_time, end=end_time
-                ),
+                )
+                + f",fade=t=in:st=0:d={fade_duration:.3f},"
+                + f"fade=t=out:st={fade_out_start:.3f}:d={fade_duration:.3f}"
+            )
+            command.extend([
+                "-vf", segment_video_filter,
             ])
             if has_audio:
                 command.extend([
                     "-af",
                     f"atrim=start={start_time:.3f}:end={end_time:.3f},"
-                    "asetpts=PTS-STARTPTS",
+                    "asetpts=PTS-STARTPTS,"
+                    f"afade=t=in:st=0:d={fade_duration:.3f},"
+                    f"afade=t=out:st={fade_out_start:.3f}:d={fade_duration:.3f}",
                     "-ar", "48000",
                     "-ac", "2",
                     "-c:a", "aac",
