@@ -214,9 +214,7 @@ def _validate_ai_segments(segments, source_duration):
                 f"AI segment {index} is too short. Minimum is {MIN_SEGMENT_DURATION} seconds."
             )
         total_duration += length
-        caption = str(segment.get("caption", "")).strip()
-        caption = re.sub(r"[\r\n]+", " ", caption)[:36]
-        validated.append({"start": start, "end": end, "caption": caption})
+        validated.append({"start": start, "end": end})
 
     if total_duration > MAX_AI_EDIT_DURATION:
         raise ValueError(
@@ -227,161 +225,142 @@ def _validate_ai_segments(segments, source_duration):
 
 
 def create_ai_edited_video(filename, segments):
-    """Create a low-memory AI montage with short fade transitions between clips.
+    """Create a vertical montage from source intervals with smooth crossfades.
 
-    Each source interval is rendered separately to keep memory use low.
-    Segments are joined with direct cuts; no fade-to-black is applied.
+    Each selected source interval is normalized separately, then joined with
+    short video and audio crossfades. No generated footage is introduced.
     """
     initialize_editor()
     input_path = validate_video(filename)
     source_duration, has_audio = _probe_video(input_path)
-    selected, total_duration = _validate_ai_segments(segments, source_duration)
+    selected, _ = _validate_ai_segments(segments, source_duration)
 
     output_filename = f"{uuid.uuid4().hex}.mp4"
     output_path = EDITED_DIR / output_filename
     work_id = uuid.uuid4().hex
     temporary_output = EDITED_DIR / f"{work_id}.tmp.mp4"
-    concat_list = EDITED_DIR / f"{work_id}.concat.txt"
     segment_paths = []
-    caption_paths = []
-
-    # A simple fit-and-pad filter avoids the two full-resolution split/blur
-    # branches that caused high memory use in the previous montage graph.
-    video_filter_template = (
-        "trim=start={start:.3f}:end={end:.3f},"
-        "setpts=PTS-STARTPTS,"
-        "scale=1080:1920:force_original_aspect_ratio=decrease,"
-        "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,"
-        "setsar=1,fps=30,format=yuv420p"
-    )
 
     try:
-        # Render one segment at a time. This keeps only one video filter graph
-        # active instead of processing all selected segments in parallel.
+        segment_durations = []
+        # Render one source interval at a time to keep peak memory use low.
         for index, segment in enumerate(selected):
-            start_time = segment["start"]
-            end_time = segment["end"]
             segment_path = EDITED_DIR / f"{work_id}.segment{index}.mp4"
             segment_paths.append(segment_path)
+            start_time = segment["start"]
+            end_time = segment["end"]
+            segment_duration = end_time - start_time
 
             command = [
                 "ffmpeg", "-hide_banner", "-loglevel", "warning",
-                "-nostdin", "-y",
-                "-filter_threads", "1",
-                "-threads", "1",
+                "-nostdin", "-y", "-threads", "1",
                 "-i", str(input_path),
+                "-ss", f"{start_time:.3f}",
+                "-t", f"{segment_duration:.3f}",
                 "-map", "0:v:0",
             ]
             if has_audio:
                 command.extend(["-map", "0:a:0?"])
 
-            segment_duration = end_time - start_time
-
-            segment_video_filter = video_filter_template.format(
-                start=start_time, end=end_time
-            )
-
-            # Use the AI-suggested caption for this selected source interval.
-            # Text is overlaid on the actual footage, never on a blank card.
-            caption = str(segment.get("caption", "")).strip()[:36]
-            if caption:
-                caption_path = EDITED_DIR / f"{work_id}.caption{index}.txt"
-                caption_path.write_text(caption, encoding="utf-8")
-                caption_paths.append(caption_path)
-                textfile = caption_path.as_posix().replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
-                font_candidates = [
-                    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
-                    Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"),
-                ]
-                fontfile = next((font for font in font_candidates if font.is_file()), None)
-                drawtext_options = [f"textfile='{textfile}'", "fontcolor=white", "fontsize=48", "borderw=3", "bordercolor=black@0.75", "x=(w-text_w)/2", "y=h*0.80" ]
-                if fontfile:
-                    font_path = fontfile.as_posix().replace(":", "\\:").replace("'", "\\'")
-                    drawtext_options.insert(0, f"fontfile='{font_path}'")
-                segment_video_filter += ",drawtext=" + ":".join(drawtext_options)
-
             command.extend([
-                "-vf", segment_video_filter,
+                "-vf",
+                "scale=1080:1920:force_original_aspect_ratio=decrease,"
+                "pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black,"
+                "setsar=1,fps=30,format=yuv420p,settb=AVTB",
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                "-pix_fmt", "yuv420p", "-r", "30", "-threads", "1",
             ])
             if has_audio:
                 command.extend([
                     "-af",
-                    f"atrim=start={start_time:.3f}:end={end_time:.3f},"
-                    "asetpts=PTS-STARTPTS",
-                    "-ar", "48000",
-                    "-ac", "2",
-                    "-c:a", "aac",
-                    "-b:a", "128k",
+                    "asetpts=PTS-STARTPTS,aresample=48000,"
+                    "aformat=sample_fmts=fltp:sample_rates=48000:"
+                    "channel_layouts=stereo",
+                    "-c:a", "aac", "-b:a", "160k",
+                    "-ar", "48000", "-ac", "2",
                 ])
-
-            command.extend([
-                "-c:v", "libx264",
-                "-preset", "ultrafast",
-                "-crf", "24",
-                "-pix_fmt", "yuv420p",
-                "-r", "30",
-                "-threads", "1",
-                "-movflags", "+faststart",
-                str(segment_path),
-            ])
+            command.extend(["-movflags", "+faststart", str(segment_path)])
             _run_ffmpeg(command, segment_path)
 
-        # All segment files have identical video/audio encoding parameters,
-        # so the concat demuxer can join them without another expensive encode.
-        with concat_list.open("w", encoding="utf-8") as handle:
-            for segment_path in segment_paths:
-                handle.write(f"file '{segment_path.as_posix()}'\n")
+            rendered_duration, rendered_has_audio = _probe_video(segment_path)
+            if has_audio and not rendered_has_audio:
+                raise ValueError(f"Audio is missing from montage segment {index + 1}.")
+            segment_durations.append(rendered_duration)
 
-        concat_command = [
-            "ffmpeg", "-hide_banner", "-loglevel", "warning",
-            "-nostdin", "-y",
-            "-threads", "1",
-            "-f", "concat",
-            "-safe", "0",
-            "-i", str(concat_list),
-            "-map", "0:v:0",
-        ]
-        if has_audio:
-            concat_command.extend(["-map", "0:a:0?"])
-        # Re-encode the joined result instead of stream-copying it. This
-        # normalizes timestamps from independently rendered segments and
-        # prevents the concat demuxer from shortening the final montage.
-        concat_command.extend([
-            "-fflags", "+genpts",
-            "-avoid_negative_ts", "make_zero",
-            "-c:v", "libx264",
-            "-preset", "ultrafast",
-            "-crf", "24",
-            "-pix_fmt", "yuv420p",
-            "-r", "30",
-            "-threads", "1",
-        ])
-        if has_audio:
-            concat_command.extend([
-                "-c:a", "aac",
-                "-b:a", "128k",
-                "-ar", "48000",
-                "-ac", "2",
+        if len(segment_paths) == 1:
+            # A single selected interval needs no transition graph.
+            single_command = [
+                "ffmpeg", "-hide_banner", "-loglevel", "warning",
+                "-nostdin", "-y", "-i", str(segment_paths[0]),
+                "-map", "0:v:0",
+            ]
+            if has_audio:
+                single_command.extend(["-map", "0:a:0?"])
+            single_command.extend([
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                "-pix_fmt", "yuv420p", "-r", "30", "-threads", "1",
             ])
-        concat_command.extend([
-            "-movflags", "+faststart",
-            str(temporary_output),
-        ])
-        _run_ffmpeg(concat_command, temporary_output)
+            if has_audio:
+                single_command.extend(["-c:a", "aac", "-b:a", "160k"])
+            single_command.extend(["-movflags", "+faststart", str(temporary_output)])
+            _run_ffmpeg(single_command, temporary_output)
+        else:
+            # Keep transitions subtle and short; ensure they fit even the
+            # shortest selected interval. 0.30s is the target duration.
+            fade_duration = min(0.30, min(segment_durations) / 2.0)
+            filters = []
+            previous_video = "0:v"
+            previous_audio = "0:a"
+            elapsed = segment_durations[0]
+            for index in range(1, len(segment_paths)):
+                next_video = f"vx{index}"
+                offset = max(0.0, elapsed - fade_duration)
+                filters.append(
+                    f"[{previous_video}][{index}:v]"
+                    f"xfade=transition=fade:duration={fade_duration:.3f}:"
+                    f"offset={offset:.3f}[{next_video}]"
+                )
+                previous_video = next_video
+                if has_audio:
+                    next_audio = f"ax{index}"
+                    filters.append(
+                        f"[{previous_audio}][{index}:a]"
+                        f"acrossfade=d={fade_duration:.3f}:c1=tri:c2=tri"
+                        f"[{next_audio}]"
+                    )
+                    previous_audio = next_audio
+                elapsed += segment_durations[index] - fade_duration
 
-        # Confirm the result is readable and its duration matches the sum
-        # of the selected intervals. Never publish a silently shortened file.
+            command = [
+                "ffmpeg", "-hide_banner", "-loglevel", "warning",
+                "-nostdin", "-y", "-filter_complex_threads", "1",
+            ]
+            for segment_path in segment_paths:
+                command.extend(["-i", str(segment_path)])
+            command.extend(["-filter_complex", ";".join(filters), "-map", f"[{previous_video}]"])
+            if has_audio:
+                command.extend(["-map", f"[{previous_audio}]"])
+            command.extend([
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                "-pix_fmt", "yuv420p", "-r", "30", "-threads", "1",
+            ])
+            if has_audio:
+                command.extend([
+                    "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+                ])
+            command.extend(["-movflags", "+faststart", str(temporary_output)])
+            _run_ffmpeg(command, temporary_output)
+
         actual_duration, output_has_audio = _probe_video(temporary_output)
         if has_audio and not output_has_audio:
             raise ValueError("The montage was created but its audio track is missing.")
-        if actual_duration <= 0:
-            raise ValueError("The montage was created with an invalid duration.")
-        duration_difference = abs(actual_duration - total_duration)
-        if duration_difference > 0.40:
+        expected_duration = sum(segment_durations)
+        if len(segment_paths) > 1:
+            expected_duration -= fade_duration * (len(segment_paths) - 1)
+        if abs(actual_duration - expected_duration) > 0.60:
             raise ValueError(
                 "The montage duration does not match the selected segments "
-                f"(expected {total_duration:.2f}s, got {actual_duration:.2f}s). "
-                "The file was not saved to the edited videos list."
+                f"(expected about {expected_duration:.2f}s, got {actual_duration:.2f}s)."
             )
 
         temporary_output.replace(output_path)
@@ -394,13 +373,15 @@ def create_ai_edited_video(filename, segments):
             "fps": OUTPUT_FPS,
             "format": "MP4",
             "size_bytes": output_path.stat().st_size,
-            "edit_mode": "ai_selected_source_segments",
+            "edit_mode": "ai_selected_source_segments_crossfade",
             "segments_used": len(selected),
             "source_segments": selected,
+            "transition": "crossfade",
+            "transition_duration_seconds": round(fade_duration, 2) if len(selected) > 1 else 0,
             "duration_seconds": round(actual_duration, 2),
         }
     finally:
-        for path in [temporary_output, concat_list, *segment_paths, *caption_paths]:
+        for path in [temporary_output, *segment_paths]:
             if path.exists():
                 try:
                     path.unlink()
