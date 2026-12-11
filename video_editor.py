@@ -242,6 +242,7 @@ def create_ai_edited_video(filename, segments):
     temporary_output = EDITED_DIR / f"{work_id}.tmp.mp4"
     concat_list = EDITED_DIR / f"{work_id}.concat.txt"
     segment_paths = []
+    caption_paths = []
 
     # A simple fit-and-pad filter avoids the two full-resolution split/blur
     # branches that caused high memory use in the previous montage graph.
@@ -284,6 +285,37 @@ def create_ai_edited_video(filename, segments):
                 + f",fade=t=in:st=0:d={fade_duration:.3f},"
                 + f"fade=t=out:st={fade_out_start:.3f}:d={fade_duration:.3f}"
             )
+
+            # Add restrained English on-screen text to selected moments.
+            # Text is placed near the top safe area and never replaces footage.
+            caption_by_index = {}
+            if len(selected) == 1:
+                caption_by_index[0] = "STRENGTH & GRACE"
+            elif len(selected) == 2:
+                caption_by_index[0] = "STRENGTH & GRACE"
+                caption_by_index[1] = "FOLLOW FOR MORE"
+            else:
+                caption_by_index[0] = "STRENGTH & GRACE"
+                caption_by_index[len(selected) // 2] = "FIND YOUR FLOW"
+                caption_by_index[len(selected) - 1] = "FOLLOW FOR MORE"
+
+            caption = caption_by_index.get(index)
+            if caption:
+                caption_path = EDITED_DIR / f"{work_id}.caption{index}.txt"
+                caption_path.write_text(caption, encoding="utf-8")
+                caption_paths.append(caption_path)
+                textfile = caption_path.as_posix().replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+                font_candidates = [
+                    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+                    Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"),
+                ]
+                fontfile = next((font for font in font_candidates if font.is_file()), None)
+                drawtext_options = [f"textfile='{textfile}'", "fontcolor=white", "fontsize=48", "borderw=3", "bordercolor=black@0.75", "x=(w-text_w)/2", "y=h*0.80", "enable='between(t,0,1.8)'" ]
+                if fontfile:
+                    font_path = fontfile.as_posix().replace(":", "\\:").replace("'", "\\'")
+                    drawtext_options.insert(0, f"fontfile='{font_path}'")
+                segment_video_filter += ",drawtext=" + ":".join(drawtext_options)
+
             command.extend([
                 "-vf", segment_video_filter,
             ])
@@ -386,7 +418,7 @@ def create_ai_edited_video(filename, segments):
             "duration_seconds": round(actual_duration, 2),
         }
     finally:
-        for path in [temporary_output, concat_list, *segment_paths]:
+        for path in [temporary_output, concat_list, *segment_paths, *caption_paths]:
             if path.exists():
                 try:
                     path.unlink()
