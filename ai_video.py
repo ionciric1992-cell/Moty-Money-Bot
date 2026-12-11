@@ -1,9 +1,9 @@
 import os
 import re
 import base64
+import json
 import subprocess
 import tempfile
-import json
 
 from pathlib import Path
 
@@ -219,60 +219,50 @@ def analyze_video(filename):
         if not report:
             raise ValueError("AI returned an empty analysis.")
 
-        # Request a machine-readable edit plan separately. The plan is based
-        # only on the sampled-frame timestamps and must stay inside the source.
-        frame_timestamps = [round(timestamp, 2) for _, timestamp in frames]
+        # Ask for a conservative edit plan anchored to the exact sampled
+        # timestamps. Still frames cannot establish motion between samples,
+        # so each selected interval stays close to a frame that was actually seen.
+        sampled_times = [round(timestamp, 2) for _, timestamp in frames]
         plan_prompt = (
-            "Create a conservative edit plan for this video using ONLY the "
-            "sampled-frame timestamps listed below. You have not seen the "
-            "motion between frames, so do not claim that an action continues "
-            "between them. Select up to 5 short source intervals, each "
-            "between 1.0 and 4.0 seconds, centered near timestamps where the "
-            "sampled frame visibly appears suitable to retain. Keep every "
-            "interval within the source video duration. Do not create "
-            "timestamps outside the duration. If the frames do not provide "
-            "enough evidence to choose a useful interval, return an empty "
-            "segments list. Return ONLY valid JSON in this exact shape: "
-            '{"segments":[{"start":1.0,"end":3.0,"reason":"brief visual reason"}]}. '
-            "The start/end values are seconds in the original uploaded video. "
+            "Create a conservative short-form edit plan using ONLY the supplied "
+            "sampled timestamps and the visual report. Return valid JSON only "
+            "with this shape: {\"segments\":[{\"start\":number,"
+            "\"end\":number,\"caption\":string}]}. Choose 2 to 4 "
+            "strong moments if possible. Every segment must contain at least "
+            "one sampled timestamp inside it, must be 1.5 to 3.5 seconds long, "
+            "and must stay within the source duration. Keep segments in chronological "
+            "order and do not overlap. Do not claim unobserved actions. Captions "
+            "must be short, tasteful, relevant to the visible video, maximum 36 "
+            "characters, and must not describe an action unless directly supported. "
+            "If the evidence is insufficient, return {\"segments\":[]}. "
             f"Source duration: {duration:.2f} seconds. "
-            f"Sampled frame timestamps: {json.dumps(frame_timestamps)}. "
-            f"Maximum total selected duration: 20 seconds. "
-            "Use the supplied production report as context, but never infer "
-            "unseen motion: " + report
+            f"Observed frame timestamps: {sampled_times}. Visual report: {report}"
         )
-
         plan_response = client.responses.create(
             model=MODEL,
             input=plan_prompt,
         )
         plan_text = (plan_response.output_text or "").strip()
         edit_segments = []
-
-        if plan_text:
-            try:
-                parsed_plan = json.loads(plan_text)
-                raw_segments = parsed_plan.get("segments", [])
-                if isinstance(raw_segments, list):
-                    for item in raw_segments[:5]:
-                        if not isinstance(item, dict):
-                            continue
-                        start = float(item["start"])
-                        end = float(item["end"])
-                        if (
-                            start >= 0
-                            and end > start
-                            and end <= duration
-                            and 1.0 <= end - start <= 4.0
-                        ):
-                            edit_segments.append({
-                                "start": round(start, 2),
-                                "end": round(end, 2),
-                                "reason": str(item.get("reason", ""))[:240],
-                            })
-            except (json.JSONDecodeError, TypeError, ValueError, KeyError):
-                # A malformed AI plan must not break the existing text report.
-                edit_segments = []
+        try:
+            # Tolerate a fenced JSON response while rejecting malformed plans.
+            cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text, flags=re.I)
+            payload = json.loads(cleaned)
+            proposed = payload.get("segments", []) if isinstance(payload, dict) else []
+            if isinstance(proposed, list):
+                for item in proposed[:4]:
+                    if not isinstance(item, dict):
+                        continue
+                    start = float(item["start"])
+                    end = float(item["end"])
+                    caption = re.sub(r"[\r\n]+", " ", str(item.get("caption", ""))).strip()[:36]
+                    anchor_ok = any(start <= stamp <= end for stamp in sampled_times)
+                    if (anchor_ok and start >= 0 and end <= duration and
+                            1.5 <= end - start <= 3.5 and
+                            (not edit_segments or start >= edit_segments[-1]["end"])):
+                        edit_segments.append({"start": round(start, 3), "end": round(end, 3), "caption": caption})
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+            edit_segments = []
 
         return {
             "filename": filename,
@@ -281,7 +271,5 @@ def analyze_video(filename):
             "model": MODEL,
             "analysis": report,
             "edit_segments": edit_segments,
-            "edit_plan_status": (
-                "ready" if edit_segments else "no_reliable_segments"
-            ),
+            "edit_plan_status": "ready" if edit_segments else "no_reliable_segments",
         }
