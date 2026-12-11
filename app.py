@@ -518,6 +518,7 @@ def video_studio():
             <p>Upload ready-made videos and photos. Files are stored in
             Railway persistent storage.</p>
             <p>AI analysis supports MP4, MOV and WEBM files.</p>
+            <p>AI montage selects moments from the original footage, joins them with direct cuts and overlays short captions. TikTok publishing remains manual.</p>
             <form method="POST" enctype="multipart/form-data">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <label>Select videos or photos</label>
@@ -548,10 +549,15 @@ def video_studio():
                         <button class="button" type="submit">Analyze with AI</button>
                     </form>
 
+                    <form method="POST" action="/video-studio/ai-edit">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="filename" value="{{ file.filename }}">
+                        <button class="button" type="submit">Create AI montage (best moments)</button>
+                    </form>
                     <form method="POST" action="/video-studio/edit">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="filename" value="{{ file.filename }}">
-                        <button class="button" type="submit">Create vertical video 9:16</button>
+                        <button class="button" type="submit">Create full vertical video 9:16</button>
                     </form>
                     {% endif %}
 
@@ -610,17 +616,6 @@ def analyze_video_page():
 
     try:
         result = ai_video.analyze_video(filename)
-        # Keep only the small, validated edit plan in the signed Flask session.
-        # The filename binding prevents applying a plan to a different upload.
-        segments = result.get("edit_segments", [])
-        if isinstance(segments, list) and segments:
-            session["ai_edit_plan"] = {
-                "filename": filename,
-                "segments": segments,
-            }
-        else:
-            session.pop("ai_edit_plan", None)
-
         return page(
             "AI Video Analysis",
             """
@@ -634,26 +629,6 @@ def analyze_video_page():
             <div class="card">
                 <h2>Analysis Report</h2>
                 <div class="analysis">{{ result.analysis }}</div>
-            </div>
-            <div class="card">
-                <h2>AI Edit Plan</h2>
-                {% if result.edit_segments %}
-                    <p>AI selected {{ result.edit_segments|length }} segment(s) from the original video.</p>
-                    <p class="small">The montage uses only the selected intervals from your uploaded video. No new scenes or footage are generated.</p>
-                    <ol>
-                    {% for segment in result.edit_segments %}
-                        <li>{{ segment.start }}s – {{ segment.end }}s
-                        {% if segment.reason %} — {{ segment.reason }}{% endif %}</li>
-                    {% endfor %}
-                    </ol>
-                    <form method="POST" action="/video-studio/ai-edit">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <input type="hidden" name="filename" value="{{ result.filename }}">
-                        <button class="button" type="submit">Create AI montage</button>
-                    </form>
-                {% else %}
-                    <p>No reliable edit segments were selected. The AI will not create a montage from an empty or uncertain plan.</p>
-                {% endif %}
             </div>
             <div class="card">
                 <a class="button" href="/video-studio">Back to Video Studio</a>
@@ -672,6 +647,41 @@ def analyze_video_page():
             "error",
         )
         return redirect("/video-studio")
+
+
+@app.route("/video-studio/ai-edit", methods=["POST"])
+def ai_edit_video_page():
+    filename = request.form.get("filename", "").strip()
+    if not filename:
+        flash("No video was selected for AI editing.", "error")
+        return redirect("/video-studio")
+
+    try:
+        analysis = ai_video.analyze_video(filename)
+        segments = analysis.get("edit_segments", [])
+        if not segments:
+            flash(
+                "AI could not identify reliable moments for an automatic montage. "
+                "Use Analyze with AI to review the report, or try another source video.",
+                "error",
+            )
+            return redirect("/video-studio")
+
+        result = video_editor.create_ai_edited_video(filename, segments)
+        flash(
+            f"AI montage created: {result['edited_filename']} "
+            f"({result['segments_used']} selected moments, "
+            f"{result['duration_seconds']} seconds).",
+            "success",
+        )
+    except ValueError as error:
+        app.logger.warning("AI montage validation error: %s", error)
+        flash(str(error), "error")
+    except Exception:
+        app.logger.exception("AI montage creation failed")
+        flash("AI montage creation failed. Check Railway deployment logs.", "error")
+
+    return redirect("/video-studio")
 
 
 @app.route("/video-studio/edit", methods=["POST"])
@@ -699,47 +709,6 @@ def edit_video_page():
     except Exception:
         app.logger.exception("Video editing failed")
         flash("Video editing failed. Check Railway deployment logs.", "error")
-
-    return redirect("/video-studio")
-
-
-@app.route("/video-studio/ai-edit", methods=["POST"])
-def create_ai_montage_page():
-    filename = request.form.get("filename", "").strip()
-    saved_plan = session.get("ai_edit_plan", {})
-
-    if not filename:
-        flash("No video was selected for AI editing.", "error")
-        return redirect("/video-studio")
-
-    if not isinstance(saved_plan, dict) or saved_plan.get("filename") != filename:
-        flash("The AI edit plan is missing or belongs to another video. Analyze the video again.", "error")
-        return redirect("/video-studio")
-
-    segments = saved_plan.get("segments", [])
-    if not isinstance(segments, list) or not segments:
-        flash("There are no reliable AI-selected segments to edit.", "error")
-        return redirect("/video-studio")
-
-    try:
-        result = video_editor.create_ai_edited_video(filename, segments)
-        session.pop("ai_edit_plan", None)
-        flash(
-            f"AI montage created: {result['edited_filename']}",
-            "success",
-        )
-    except ValueError as error:
-        app.logger.warning("AI montage validation error: %s", error)
-        flash(str(error), "error")
-    except subprocess.TimeoutExpired:
-        app.logger.warning("AI montage processing timed out: %s", filename)
-        flash("AI montage processing timed out. Try a shorter video.", "error")
-    except subprocess.CalledProcessError:
-        app.logger.exception("FFmpeg AI montage processing failed")
-        flash("FFmpeg could not create the AI montage. Check Railway logs.", "error")
-    except Exception:
-        app.logger.exception("AI montage creation failed")
-        flash("AI montage creation failed. Check Railway deployment logs.", "error")
 
     return redirect("/video-studio")
 
