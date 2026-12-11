@@ -6,15 +6,15 @@ from pathlib import Path
 
 UPLOAD_DIR = Path("/data/uploads")
 EDITED_DIR = Path("/data/edited")
-
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".webm"}
-
 OUTPUT_WIDTH = 1080
 OUTPUT_HEIGHT = 1920
 OUTPUT_FPS = 30
-
 MAX_VIDEO_SIZE = 200 * 1024 * 1024
 PROCESS_TIMEOUT = 600
+MAX_AI_SEGMENTS = 8
+MAX_AI_EDIT_DURATION = 90.0
+MIN_SEGMENT_DURATION = 0.5
 
 logger = logging.getLogger(__name__)
 
@@ -27,94 +27,116 @@ def initialize_editor():
 def validate_video(filename):
     if not isinstance(filename, str):
         raise ValueError("Invalid video filename.")
-
     if not re.fullmatch(r"[0-9a-f]{32}\.(mp4|mov|webm)", filename):
         raise ValueError("Invalid video filename.")
-
     video_path = UPLOAD_DIR / filename
-
     if not video_path.is_file():
         raise ValueError("Video file was not found.")
-
     size = video_path.stat().st_size
-
     if size <= 0:
         raise ValueError("Video file is empty.")
     if size > MAX_VIDEO_SIZE:
         raise ValueError("Video exceeds the 200 MB limit.")
-
     return video_path
 
 
-def create_vertical_video(filename):
-    """Create a 1080x1920 video while preserving the complete source frame.
+def _run_ffmpeg(command, temporary_path):
+    try:
+        subprocess.run(
+            command, capture_output=True, text=True,
+            timeout=PROCESS_TIMEOUT, check=True,
+        )
+        if not temporary_path.is_file() or temporary_path.stat().st_size <= 0:
+            raise ValueError("Video export produced an empty file.")
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(
+            "Video processing timed out. Try a shorter video."
+        ) from exc
+    except subprocess.CalledProcessError as exc:
+        logger.error("FFmpeg failed: %s", (exc.stderr or "")[-4000:])
+        raise ValueError(
+            "FFmpeg could not process this video. Check that the video file is valid."
+        ) from exc
 
-    The source video is fitted inside the portrait canvas. A blurred copy of
-    the source fills the background, so the subject is not cropped to force
-    a portrait aspect ratio. Mild image adjustments are applied to the
-    foreground only.
-    """
+
+def _probe_video(path):
+    command = [
+        "ffprobe", "-v", "error",
+        "-show_entries", "format=duration:stream=codec_type",
+        "-of", "default=noprint_wrappers=1", str(path),
+    ]
+    try:
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=30, check=True,
+        )
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+        logger.error("ffprobe failed: %s", getattr(exc, "stderr", ""))
+        raise ValueError("Could not read the source video's information.") from exc
+
+    duration = None
+    has_audio = False
+    for line in result.stdout.splitlines():
+        if line.startswith("duration="):
+            try:
+                duration = float(line.split("=", 1)[1])
+            except ValueError:
+                duration = None
+        elif line.strip() == "codec_type=audio":
+            has_audio = True
+
+    if duration is None or duration <= 0:
+        raise ValueError("The source video has an invalid duration.")
+    return duration, has_audio
+
+
+def _make_vertical_filter(input_label, output_label):
+    return (
+        f"{input_label}split=2[bgsrc{output_label}][fgsrc{output_label}];"
+        f"[bgsrc{output_label}]"
+        "scale=1080:1920:force_original_aspect_ratio=increase,"
+        "crop=1080:1920,boxblur=20:10,"
+        "eq=brightness=-0.035:contrast=1.02:saturation=0.90"
+        f"[bg{output_label}];"
+        f"[fgsrc{output_label}]"
+        "scale=1080:1920:force_original_aspect_ratio=decrease,"
+        "eq=brightness=0.015:contrast=1.04:saturation=1.06,"
+        "unsharp=5:5:0.30:5:5:0.0,setsar=1"
+        f"[fg{output_label}];"
+        f"[bg{output_label}][fg{output_label}]"
+        "overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30,format=yuv420p"
+        f"[{output_label}]"
+    )
+
+
+def create_vertical_video(filename):
+    """Convert the entire source to portrait format without cropping the subject."""
     initialize_editor()
     input_path = validate_video(filename)
-
     output_filename = f"{uuid.uuid4().hex}.mp4"
     output_path = EDITED_DIR / output_filename
     temporary_path = EDITED_DIR / f"{uuid.uuid4().hex}.tmp.mp4"
 
     filter_complex = (
         "[0:v]split=2[background][foreground];"
-        "[background]"
-        "scale=1080:1920:force_original_aspect_ratio=increase,"
-        "crop=1080:1920,"
-        "boxblur=20:10,"
-        "eq=brightness=-0.035:contrast=1.02:saturation=0.90"
-        "[bg];"
-        "[foreground]"
-        "scale=1080:1920:force_original_aspect_ratio=decrease,"
+        "[background]scale=1080:1920:force_original_aspect_ratio=increase,"
+        "crop=1080:1920,boxblur=20:10,"
+        "eq=brightness=-0.035:contrast=1.02:saturation=0.90[bg];"
+        "[foreground]scale=1080:1920:force_original_aspect_ratio=decrease,"
         "eq=brightness=0.015:contrast=1.04:saturation=1.06,"
-        "unsharp=5:5:0.30:5:5:0.0,"
-        "setsar=1"
-        "[fg];"
-        "[bg][fg]"
-        "overlay=(W-w)/2:(H-h)/2,"
-        "setsar=1,"
-        "fps=30,"
-        "format=yuv420p"
-        "[v]"
+        "unsharp=5:5:0.30:5:5:0.0,setsar=1[fg];"
+        "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30,"
+        "format=yuv420p[v]"
     )
-
     command = [
-        "ffmpeg",
-        "-hide_banner",
-        "-loglevel", "error",
-        "-y",
-        "-i", str(input_path),
-        "-filter_complex", filter_complex,
-        "-map", "[v]",
-        "-map", "0:a?",
-        "-c:v", "libx264",
-        "-preset", "veryfast",
-        "-crf", "23",
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-movflags", "+faststart",
-        str(temporary_path),
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "-i", str(input_path), "-filter_complex", filter_complex,
+        "-map", "[v]", "-map", "0:a?", "-c:v", "libx264",
+        "-preset", "veryfast", "-crf", "23", "-c:a", "aac",
+        "-b:a", "192k", "-movflags", "+faststart", str(temporary_path),
     ]
-
     try:
-        subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=PROCESS_TIMEOUT,
-            check=True,
-        )
-
-        if not temporary_path.is_file() or temporary_path.stat().st_size <= 0:
-            raise ValueError("Video export produced an empty file.")
-
+        _run_ffmpeg(command, temporary_path)
         temporary_path.replace(output_path)
-
         return {
             "original_filename": filename,
             "edited_filename": output_filename,
@@ -124,18 +146,140 @@ def create_vertical_video(filename):
             "fps": OUTPUT_FPS,
             "format": "MP4",
             "size_bytes": output_path.stat().st_size,
+            "edit_mode": "full_video_vertical",
         }
+    finally:
+        if temporary_path.exists():
+            try:
+                temporary_path.unlink()
+            except OSError:
+                logger.exception("Could not remove temporary video file.")
 
-    except subprocess.TimeoutExpired as exc:
+
+def _validate_ai_segments(segments, source_duration):
+    """Validate source-video time ranges; no generated footage is accepted."""
+    if not isinstance(segments, list) or not segments:
+        raise ValueError("AI edit plan must contain at least one video segment.")
+    if len(segments) > MAX_AI_SEGMENTS:
+        raise ValueError(f"AI edit plan cannot contain more than {MAX_AI_SEGMENTS} segments.")
+
+    validated = []
+    total_duration = 0.0
+    for index, segment in enumerate(segments, start=1):
+        if not isinstance(segment, dict):
+            raise ValueError(f"AI segment {index} has an invalid format.")
+        try:
+            start = float(segment["start"])
+            end = float(segment["end"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                f"AI segment {index} must include numeric start and end timestamps."
+            ) from exc
+        if start < 0 or end <= start:
+            raise ValueError(f"AI segment {index} has invalid timestamps.")
+        if end > source_duration:
+            raise ValueError(f"AI segment {index} ends after the source video duration.")
+        length = end - start
+        if length < MIN_SEGMENT_DURATION:
+            raise ValueError(
+                f"AI segment {index} is too short. Minimum is {MIN_SEGMENT_DURATION} seconds."
+            )
+        total_duration += length
+        validated.append({"start": start, "end": end})
+
+    if total_duration > MAX_AI_EDIT_DURATION:
         raise ValueError(
-            "Video processing timed out. Try a shorter video."
-        ) from exc
-    except subprocess.CalledProcessError as exc:
-        logger.error("FFmpeg failed: %s", (exc.stderr or "")[-4000:])
-        raise ValueError(
-            "FFmpeg could not process this video. "
-            "Check that the video file is valid."
-        ) from exc
+            f"AI montage is too long. Maximum combined duration is "
+            f"{int(MAX_AI_EDIT_DURATION)} seconds."
+        )
+    return validated, total_duration
+
+
+def create_ai_edited_video(filename, segments):
+    """Join selected original-video intervals into a vertical AI-assisted montage.
+
+    Expected segments: [{"start": 2.0, "end": 6.5}, ...], in source-video seconds.
+    The current AI prose report is not parsed automatically; a structured
+    timestamp edit plan must be supplied by the analysis layer.
+    """
+    initialize_editor()
+    input_path = validate_video(filename)
+    source_duration, has_audio = _probe_video(input_path)
+    selected, total_duration = _validate_ai_segments(segments, source_duration)
+
+    output_filename = f"{uuid.uuid4().hex}.mp4"
+    output_path = EDITED_DIR / output_filename
+    temporary_path = EDITED_DIR / f"{uuid.uuid4().hex}.tmp.mp4"
+
+    filters = []
+    video_labels = []
+    audio_labels = []
+
+    for index, segment in enumerate(selected):
+        start, end = segment["start"], segment["end"]
+        trimmed_label = f"trimmed{index}"
+        video_label = f"v{index}"
+        filters.append(
+            f"[0:v]trim=start={start:.3f}:end={end:.3f},"
+            f"setpts=PTS-STARTPTS[{trimmed_label}]"
+        )
+        filters.append(_make_vertical_filter(f"[{trimmed_label}]", video_label))
+        video_labels.append(f"[{video_label}]")
+
+        if has_audio:
+            audio_label = f"a{index}"
+            filters.append(
+                f"[0:a]atrim=start={start:.3f}:end={end:.3f},"
+                f"asetpts=PTS-STARTPTS[{audio_label}]"
+            )
+            audio_labels.append(f"[{audio_label}]")
+
+    if len(video_labels) == 1:
+        filters.append(f"{video_labels[0]}null[vout]")
+    else:
+        filters.append(
+            "".join(video_labels)
+            + f"concat=n={len(video_labels)}:v=1:a=0[vout]"
+        )
+
+    if has_audio:
+        if len(audio_labels) == 1:
+            filters.append(f"{audio_labels[0]}anull[aout]")
+        else:
+            filters.append(
+                "".join(audio_labels)
+                + f"concat=n={len(audio_labels)}:v=0:a=1[aout]"
+            )
+
+    command = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "-i", str(input_path), "-filter_complex", ";".join(filters),
+        "-map", "[vout]",
+    ]
+    if has_audio:
+        command.extend(["-map", "[aout]"])
+    command.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"])
+    if has_audio:
+        command.extend(["-c:a", "aac", "-b:a", "192k"])
+    command.extend(["-movflags", "+faststart", str(temporary_path)])
+
+    try:
+        _run_ffmpeg(command, temporary_path)
+        temporary_path.replace(output_path)
+        return {
+            "original_filename": filename,
+            "edited_filename": output_filename,
+            "output_path": str(output_path),
+            "width": OUTPUT_WIDTH,
+            "height": OUTPUT_HEIGHT,
+            "fps": OUTPUT_FPS,
+            "format": "MP4",
+            "size_bytes": output_path.stat().st_size,
+            "edit_mode": "ai_selected_source_segments",
+            "segments_used": len(selected),
+            "source_segments": selected,
+            "duration_seconds": round(total_duration, 2),
+        }
     finally:
         if temporary_path.exists():
             try:
@@ -146,44 +290,29 @@ def create_vertical_video(filename):
 
 def list_edited_videos():
     initialize_editor()
-
     results = []
     for path in EDITED_DIR.iterdir():
         if path.is_file() and re.fullmatch(r"[0-9a-f]{32}\.mp4", path.name):
-            results.append({
-                "filename": path.name,
-                "size": path.stat().st_size,
-            })
-
-    return sorted(
-        results,
-        key=lambda item: item["filename"],
-        reverse=True,
-    )
+            results.append({"filename": path.name, "size": path.stat().st_size})
+    return sorted(results, key=lambda item: item["filename"], reverse=True)
 
 
 def get_edited_video(filename):
     if not isinstance(filename, str):
         raise ValueError("Invalid edited filename.")
-
     if not re.fullmatch(r"[0-9a-f]{32}\.mp4", filename):
         raise ValueError("Invalid edited filename.")
-
     path = EDITED_DIR / filename
-
     if not path.is_file():
         raise ValueError("Edited video was not found.")
-
     return path
 
 
 def delete_all_edited_videos():
     """Delete generated UUID-named MP4 files only from EDITED_DIR."""
     initialize_editor()
-
     deleted_count = 0
     errors = []
-
     for path in EDITED_DIR.iterdir():
         if path.is_file() and re.fullmatch(r"[0-9a-f]{32}\.mp4", path.name):
             try:
@@ -192,8 +321,4 @@ def delete_all_edited_videos():
             except OSError:
                 logger.exception("Could not delete edited video: %s", path.name)
                 errors.append(path.name)
-
-    return {
-        "deleted_count": deleted_count,
-        "errors": errors,
-    }
+    return {"deleted_count": deleted_count, "errors": errors}
