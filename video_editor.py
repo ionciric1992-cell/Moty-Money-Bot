@@ -278,12 +278,8 @@ def create_ai_edited_video(filename, segments):
             fade_duration = min(0.18, segment_duration / 4.0)
             fade_out_start = max(0.0, segment_duration - fade_duration)
 
-            segment_video_filter = (
-                video_filter_template.format(
-                    start=start_time, end=end_time
-                )
-                + f",fade=t=in:st=0:d={fade_duration:.3f},"
-                + f"fade=t=out:st={fade_out_start:.3f}:d={fade_duration:.3f}"
+            segment_video_filter = video_filter_template.format(
+                start=start_time, end=end_time
             )
 
             # Add restrained English on-screen text to selected moments.
@@ -310,7 +306,7 @@ def create_ai_edited_video(filename, segments):
                     Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"),
                 ]
                 fontfile = next((font for font in font_candidates if font.is_file()), None)
-                drawtext_options = [f"textfile='{textfile}'", "fontcolor=white", "fontsize=48", "borderw=3", "bordercolor=black@0.75", "x=(w-text_w)/2", "y=h*0.80", "enable='between(t,0,1.8)'" ]
+                drawtext_options = [f"textfile='{textfile}'", "fontcolor=white", "fontsize=48", "borderw=3", "bordercolor=black@0.75", "x=(w-text_w)/2", "y=h*0.80" ]
                 if fontfile:
                     font_path = fontfile.as_posix().replace(":", "\\:").replace("'", "\\'")
                     drawtext_options.insert(0, f"fontfile='{font_path}'")
