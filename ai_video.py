@@ -228,13 +228,20 @@ def analyze_video(filename):
             "sampled timestamps and the visual report. Return valid JSON only "
             "with this shape: {\"segments\":[{\"start\":number,"
             "\"end\":number,\"caption\":string}]}. Choose 2 to 4 "
-            "strong moments if possible. Every segment must contain at least "
-            "one sampled timestamp inside it, must be 1.5 to 3.5 seconds long, "
-            "and must stay within the source duration. Keep segments in chronological "
-            "order and do not overlap. Do not claim unobserved actions. Captions "
-            "must be short, tasteful, relevant to the visible video, maximum 36 "
-            "characters, and must not describe an action unless directly supported. "
-            "If the evidence is insufficient, return {\"segments\":[]}. "
+            "strong, visually distinct moments if possible. Every segment must "
+            "contain at least one sampled timestamp inside it, must be 1.5 to "
+            "3.5 seconds long, and must stay within the source duration. Keep "
+            "segments in chronological order and do not overlap. Do not claim "
+            "unobserved actions. For each segment, write its caption from the "
+            "specific visual observation nearest the segment midpoint. Captions "
+            "must identify what is visibly distinctive in THAT moment, not give "
+            "generic praise. Do not reuse or paraphrase the same caption across "
+            "segments. Avoid labels such as 'strength and skill', 'dynamic move', "
+            "or 'amazing performance'. If the sampled frame does not clearly "
+            "support a short action/pose caption, use an empty caption string. "
+            "Maximum 30 characters per caption. Prefer 2 or 3 different accurate "
+            "captions over 4 repetitive ones. If evidence is insufficient, return "
+            "{\"segments\":[]}. "
             f"Source duration: {duration:.2f} seconds. "
             f"Observed frame timestamps: {sampled_times}. Visual report: {report}"
         )
@@ -255,7 +262,13 @@ def analyze_video(filename):
                         continue
                     start = float(item["start"])
                     end = float(item["end"])
-                    caption = re.sub(r"[\r\n]+", " ", str(item.get("caption", ""))).strip()[:36]
+                    caption = re.sub(r"[\r\n]+", " ", str(item.get("caption", ""))).strip()[:30]
+                    # Suppress exact duplicate captions while retaining valid footage.
+                    if caption and any(
+                        caption.casefold() == existing["caption"].casefold()
+                        for existing in edit_segments
+                    ):
+                        caption = ""
                     anchor_ok = any(start <= stamp <= end for stamp in sampled_times)
                     if (anchor_ok and start >= 0 and end <= duration and
                             1.5 <= end - start <= 3.5 and
