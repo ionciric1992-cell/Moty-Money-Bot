@@ -41,22 +41,51 @@ def validate_video(filename):
 
 
 def _run_ffmpeg(command, temporary_path):
+    """Run FFmpeg and preserve enough diagnostic output to identify failures."""
     try:
-        subprocess.run(
-            command, capture_output=True, text=True,
-            timeout=PROCESS_TIMEOUT, check=True,
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=PROCESS_TIMEOUT,
+            check=False,
         )
-        if not temporary_path.is_file() or temporary_path.stat().st_size <= 0:
-            raise ValueError("Video export produced an empty file.")
     except subprocess.TimeoutExpired as exc:
+        stderr = exc.stderr or ""
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", errors="replace")
+        logger.error(
+            "FFmpeg timed out after %s seconds. stderr: %s",
+            PROCESS_TIMEOUT,
+            stderr[-6000:],
+        )
         raise ValueError(
             "Video processing timed out. Try a shorter video."
         ) from exc
-    except subprocess.CalledProcessError as exc:
-        logger.error("FFmpeg failed: %s", (exc.stderr or "")[-4000:])
+
+    if result.returncode != 0:
+        stderr = (result.stderr or "").strip()
+        stdout = (result.stdout or "").strip()
+        logger.error(
+            "FFmpeg failed with exit code %s. Command: %r. stderr: %s. stdout: %s",
+            result.returncode,
+            command,
+            stderr[-6000:] or "<empty>",
+            stdout[-2000:] or "<empty>",
+        )
+        diagnostic = stderr[-1800:] or stdout[-1800:] or "FFmpeg returned no diagnostic output."
         raise ValueError(
-            "FFmpeg could not process this video. Check that the video file is valid."
-        ) from exc
+            "FFmpeg could not create the video (exit code "
+            f"{result.returncode}). Details: {diagnostic}"
+        )
+
+    if not temporary_path.is_file() or temporary_path.stat().st_size <= 0:
+        logger.error(
+            "FFmpeg returned success but output is missing or empty: %s",
+            temporary_path,
+        )
+        raise ValueError("FFmpeg finished without producing a valid output file.")
 
 
 def _probe_video(path):
@@ -128,7 +157,7 @@ def create_vertical_video(filename):
         "format=yuv420p[v]"
     )
     command = [
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostdin", "-y",
         "-i", str(input_path), "-filter_complex", filter_complex,
         "-map", "[v]", "-map", "0:a?", "-c:v", "libx264",
         "-preset", "veryfast", "-crf", "23", "-c:a", "aac",
@@ -252,7 +281,7 @@ def create_ai_edited_video(filename, segments):
             )
 
     command = [
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostdin", "-y",
         "-i", str(input_path), "-filter_complex", ";".join(filters),
         "-map", "[vout]",
     ]
