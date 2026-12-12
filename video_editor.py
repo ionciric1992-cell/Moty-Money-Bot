@@ -140,30 +140,34 @@ def _make_vertical_filter(input_label, output_label):
 
 
 def create_vertical_video(filename):
-    """Convert the entire source to portrait format without cropping the subject."""
+    """Convert the entire source to portrait format with memory-bounded FFmpeg filters."""
     initialize_editor()
     input_path = validate_video(filename)
     output_filename = f"{uuid.uuid4().hex}.mp4"
     output_path = EDITED_DIR / output_filename
     temporary_path = EDITED_DIR / f"{uuid.uuid4().hex}.tmp.mp4"
 
+    # Keep the blurred background at half resolution before enlarging it.
+    # This avoids holding two full-resolution 1080x1920 filter branches in RAM.
     filter_complex = (
         "[0:v]split=2[background][foreground];"
-        "[background]scale=1080:1920:force_original_aspect_ratio=increase,"
-        "crop=1080:1920,boxblur=20:10,"
-        "eq=brightness=-0.035:contrast=1.02:saturation=0.90[bg];"
+        "[background]scale=540:960:force_original_aspect_ratio=increase,"
+        "crop=540:960,boxblur=12:6,"
+        "scale=1080:1920,eq=brightness=-0.035:contrast=1.02:saturation=0.90[bg];"
         "[foreground]scale=1080:1920:force_original_aspect_ratio=decrease,"
         "eq=brightness=0.015:contrast=1.04:saturation=1.06,"
-        "unsharp=5:5:0.30:5:5:0.0,setsar=1[fg];"
+        "setsar=1[fg];"
         "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30,"
         "format=yuv420p[v]"
     )
     command = [
         "ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostdin", "-y",
+        "-filter_complex_threads", "1",
         "-i", str(input_path), "-filter_complex", filter_complex,
         "-map", "[v]", "-map", "0:a?", "-c:v", "libx264",
-        "-preset", "veryfast", "-crf", "23", "-c:a", "aac",
-        "-b:a", "192k", "-movflags", "+faststart", str(temporary_path),
+        "-threads", "1", "-preset", "ultrafast", "-crf", "24",
+        "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+        str(temporary_path),
     ]
     try:
         _run_ffmpeg(command, temporary_path)
@@ -185,7 +189,6 @@ def create_vertical_video(filename):
                 temporary_path.unlink()
             except OSError:
                 logger.exception("Could not remove temporary video file.")
-
 
 def _validate_ai_segments(segments, source_duration):
     """Validate source-video time ranges; no generated footage is accepted."""
