@@ -283,10 +283,11 @@ def create_ai_edited_video(filename, segments):
                 "setsar=1,fps=30,format=yuv420p,settb=AVTB"
             )
             caption = segment.get("caption", "")
+            caption_paths.append(None)
             if caption:
                 caption_path = EDITED_DIR / f"{work_id}.caption{index}.txt"
                 caption_path.write_text(caption, encoding="utf-8")
-                caption_paths.append(caption_path)
+                caption_paths[-1] = caption_path
             command.extend([
                 "-vf", video_filter,
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
@@ -319,6 +320,12 @@ def create_ai_edited_video(filename, segments):
             if has_audio:
                 single_command.extend(["-map", "0:a:0?"])
             single_command.extend([
+                "-vf", (
+                    f"drawtext=textfile='{str(caption_paths[0]).replace(chr(92), chr(92)*2).replace(':', chr(92)+':')}':"
+                    "fontcolor=white:fontsize=48:borderw=3:bordercolor=black:"
+                    "box=1:boxcolor=black@0.48:boxborderw=16:"
+                    "x=(w-text_w)/2:y=h*0.78"
+                ) if caption_paths[0] else "null",
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
                 "-pix_fmt", "yuv420p", "-r", "30", "-threads", "1",
             ])
@@ -427,7 +434,7 @@ def create_ai_edited_video(filename, segments):
         }
     finally:
         for path in [temporary_output, *segment_paths, *caption_paths]:
-            if path.exists():
+            if path and path.exists():
                 try:
                     path.unlink()
                 except OSError:
