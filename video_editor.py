@@ -247,7 +247,8 @@ def create_ai_edited_video(filename, segments):
     output_path = EDITED_DIR / output_filename
     work_id = uuid.uuid4().hex
     temporary_output = EDITED_DIR / f"{work_id}.tmp.mp4"
-    segment_paths = []\n    caption_paths = []
+    segment_paths = []
+    caption_paths = []
 
     try:
         segment_durations = []
