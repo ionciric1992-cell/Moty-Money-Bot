@@ -454,7 +454,9 @@ def build_storyboard(
     profile = profile or detect_profile(topic)
 
     if profile["name"] == "Fashion & Lifestyle":
-        content_type, items = _get_fashion_items(topic)
+        content_type, available_items = _get_fashion_items(topic)
+        item_count = _requested_item_count(topic, available_items)
+        items = available_items[:item_count]
         return _make_storyboard(
             topic, hook, items, content_type, duration, cta
         )
