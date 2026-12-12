@@ -518,7 +518,7 @@ def video_studio():
             <p>Upload ready-made videos and photos. Files are stored in
             Railway persistent storage.</p>
             <p>AI analysis supports MP4, MOV and WEBM files.</p>
-            <p>AI montage selects moments from the original footage, joins them with direct cuts and overlays short captions. TikTok publishing remains manual.</p>
+            <p>AI montage selects moments from the original footage, joins them with short crossfade transitions and overlays short captions. Processing may take time for longer videos. TikTok publishing remains manual.</p>
             <form method="POST" enctype="multipart/form-data">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <label>Select videos or photos</label>
