@@ -245,7 +245,7 @@ def analyze_video(filename):
             "natural accurate caption is possible, use an empty caption string. "
             "Maximum 30 characters per caption. Prefer 2 or 3 distinct accurate "
             "captions over repetitive ones. If evidence is insufficient, return "
-            "{\\"segments\\":[]} . "
+            "{\"segments\":[]} . "
             f"Source duration: {duration:.2f} seconds. "
             f"Observed frame timestamps: {sampled_times}. Visual report: {report}"
         )
