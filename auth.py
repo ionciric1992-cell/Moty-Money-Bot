@@ -16,10 +16,9 @@ from flask import (
 
 def register_auth(app):
 
-    csrf_enabled = (
-        os.getenv("CSRF_PROTECTION_ENABLED", "false").lower()
-        == "true"
-    )
+    # CSRF protection is mandatory for every state-changing POST request.
+    # All application forms, including the login form, include this token.
+    csrf_enabled = True
 
     def get_csrf_token():
         token = session.get("csrf_token")
@@ -166,7 +165,7 @@ def register_auth(app):
         </html>
         """)
 
-    @app.route("/app-logout")
+    @app.route("/app-logout", methods=["POST"])
     def app_logout():
         session.clear()
         return redirect(url_for("app_login"))
