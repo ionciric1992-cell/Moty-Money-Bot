@@ -214,7 +214,10 @@ def _validate_ai_segments(segments, source_duration):
                 f"AI segment {index} is too short. Minimum is {MIN_SEGMENT_DURATION} seconds."
             )
         total_duration += length
-        validated.append({"start": start, "end": end})
+        caption = str(segment.get("caption", "") or "").strip()
+        caption = re.sub(r"[\\r\\n]+", " ", caption)
+        caption = caption[:80]
+        validated.append({"start": start, "end": end, "caption": caption})
 
     if total_duration > MAX_AI_EDIT_DURATION:
         raise ValueError(
@@ -239,7 +242,7 @@ def create_ai_edited_video(filename, segments):
     output_path = EDITED_DIR / output_filename
     work_id = uuid.uuid4().hex
     temporary_output = EDITED_DIR / f"{work_id}.tmp.mp4"
-    segment_paths = []
+    segment_paths = []\n    caption_paths = []
 
     try:
         segment_durations = []
@@ -262,11 +265,25 @@ def create_ai_edited_video(filename, segments):
             if has_audio:
                 command.extend(["-map", "0:a:0?"])
 
-            command.extend([
-                "-vf",
+            video_filter = (
                 "scale=1080:1920:force_original_aspect_ratio=decrease,"
                 "pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black,"
-                "setsar=1,fps=30,format=yuv420p,settb=AVTB",
+                "setsar=1,fps=30,format=yuv420p,settb=AVTB"
+            )
+            caption = segment.get("caption", "")
+            if caption:
+                caption_path = EDITED_DIR / f"{work_id}.caption{index}.txt"
+                caption_path.write_text(caption, encoding="utf-8")
+                caption_paths.append(caption_path)
+                escaped_caption_path = str(caption_path).replace("\\", "\\\\").replace(":", "\\:")
+                video_filter += (
+                    f",drawtext=textfile='{escaped_caption_path}':"
+                    "fontcolor=white:fontsize=48:borderw=3:bordercolor=black:"
+                    "box=1:boxcolor=black@0.48:boxborderw=16:"
+                    "x=(w-text_w)/2:y=h*0.78"
+                )
+            command.extend([
+                "-vf", video_filter,
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
                 "-pix_fmt", "yuv420p", "-r", "30", "-threads", "1",
             ])
@@ -381,7 +398,7 @@ def create_ai_edited_video(filename, segments):
             "duration_seconds": round(actual_duration, 2),
         }
     finally:
-        for path in [temporary_output, *segment_paths]:
+        for path in [temporary_output, *segment_paths, *caption_paths]:
             if path.exists():
                 try:
                     path.unlink()
