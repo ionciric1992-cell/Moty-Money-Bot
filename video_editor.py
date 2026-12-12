@@ -15,6 +15,7 @@ MAX_VIDEO_SIZE = 200 * 1024 * 1024
 PROCESS_TIMEOUT = 600
 MAX_AI_SEGMENTS = 7
 MAX_AI_EDIT_DURATION = 90.0
+MAX_AI_SEGMENT_DURATION = 45.0
 MIN_SEGMENT_DURATION = 0.5
 
 logger = logging.getLogger(__name__)
@@ -212,6 +213,11 @@ def _validate_ai_segments(segments, source_duration):
         if end > source_duration:
             raise ValueError(f"AI segment {index} ends after the source video duration.")
         length = end - start
+        if length > MAX_AI_SEGMENT_DURATION:
+            raise ValueError(
+                f"AI segment {index} is too long. Maximum is "
+                f"{int(MAX_AI_SEGMENT_DURATION)} seconds."
+            )
         if length < MIN_SEGMENT_DURATION:
             raise ValueError(
                 f"AI segment {index} is too short. Minimum is {MIN_SEGMENT_DURATION} seconds."
