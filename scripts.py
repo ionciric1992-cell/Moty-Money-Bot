@@ -282,7 +282,7 @@ def _number_word(value):
 def _requested_item_count(topic, available):
     """Use an explicit 1–5 count in the topic when it is present."""
     text = str(topic or "").lower()
-    match = re.search(r"\\b([1-5])\\b", text)
+    match = re.search(r"\b([1-5])\b", text)
     if match:
         return min(int(match.group(1)), available)
 
@@ -294,7 +294,7 @@ def _requested_item_count(topic, available):
         "five": 5,
     }
     for word, count in word_counts.items():
-        if re.search(rf"\\b{word}\\b", text):
+        if re.search(rf"\b{word}\b", text):
             return min(count, available)
 
     return available
