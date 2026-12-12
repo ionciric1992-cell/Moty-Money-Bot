@@ -97,5 +97,65 @@ class TestMotyBot(unittest.TestCase):
                 accounts.ACCOUNTS_FILE = original_file
 
 
+class TestAiMontageValidation(unittest.TestCase):
+
+    def test_accepts_ordered_segments_and_sanitizes_captions(self):
+        from video_editor import _validate_ai_segments
+        segments, total = _validate_ai_segments(
+            [
+                {"start": 1, "end": 3, "caption": "  Look\\n here  "},
+                {"start": 4, "end": 6, "caption": "Second moment"},
+            ],
+            10,
+        )
+        self.assertEqual(total, 4)
+        self.assertEqual(segments[0]["caption"], "Look  here")
+        self.assertEqual(segments[1]["caption"], "Second moment")
+
+    def test_rejects_non_finite_timestamps(self):
+        import math
+        from video_editor import _validate_ai_segments
+        for value in (math.nan, math.inf, -math.inf):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    _validate_ai_segments([{"start": value, "end": 2}], 10)
+
+    def test_rejects_overlapping_segments(self):
+        from video_editor import _validate_ai_segments
+        with self.assertRaisesRegex(ValueError, "overlaps"):
+            _validate_ai_segments(
+                [{"start": 1, "end": 3}, {"start": 2.5, "end": 4}],
+                10,
+            )
+
+    def test_rejects_segments_outside_source(self):
+        from video_editor import _validate_ai_segments
+        with self.assertRaisesRegex(ValueError, "after the source"):
+            _validate_ai_segments([{"start": 8, "end": 11}], 10)
+
+    def test_rejects_too_short_segments(self):
+        from video_editor import _validate_ai_segments
+        with self.assertRaisesRegex(ValueError, "too short"):
+            _validate_ai_segments([{"start": 1, "end": 1.2}], 10)
+
+    def test_rejects_empty_and_excessive_plans(self):
+        from video_editor import _validate_ai_segments
+        with self.assertRaisesRegex(ValueError, "at least one"):
+            _validate_ai_segments([], 10)
+        with self.assertRaisesRegex(ValueError, "more than"):
+            _validate_ai_segments(
+                [{"start": i * 2, "end": i * 2 + 1} for i in range(9)],
+                30,
+            )
+
+    def test_rejects_montage_over_90_seconds(self):
+        from video_editor import _validate_ai_segments
+        with self.assertRaisesRegex(ValueError, "too long"):
+            _validate_ai_segments(
+                [{"start": 0, "end": 45}, {"start": 45, "end": 91}],
+                100,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
