@@ -40,7 +40,7 @@ class ParseAIEditPlanTests(unittest.TestCase):
             {"start": 1, "end": 4, "caption": "First"},
             {"start": 3, "end": 6, "caption": "Overlap"},
             {"start": 7, "end": 13, "caption": "Too long"},
-            {"start": 14, "end": 17, "caption": "No sampled frame"}
+            {"start": 17, "end": 20, "caption": "No sampled frame"}
         ]}"""
         result = _parse_edit_plan(plan, [2, 8, 15], 32)
         self.assertEqual(len(result), 1)
