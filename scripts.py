@@ -278,13 +278,13 @@ def _requested_item_count(topic, available):
         "four": 4,
         "five": 5,
     }
-    match = re.search(r"\\b([1-5])\\b", text)
+    match = re.search(r"\b([1-5])\\b", text)
     if match:
         requested = int(match.group(1))
     else:
         requested = next(
             (count for word, count in number_words.items()
-             if re.search(r"\\b" + word + r"\\b", text)),
+             if re.search(r"\b" + word + r"\b", text)),
             5,
         )
     return max(1, min(requested, len(available)))
