@@ -1,0 +1,122 @@
+import math
+import unittest
+
+from video_editor import _validate_ai_segments
+
+
+class ValidateAISegmentsTests(unittest.TestCase):
+    def test_valid_segments_keep_caption(self):
+        segments, total = _validate_ai_segments(
+            [{"start": 1, "end": 3, "caption": "Visible outfit"}],
+            10,
+        )
+        self.assertEqual(segments[0]["caption"], "Visible outfit")
+        self.assertEqual(total, 2)
+
+    def test_rejects_nan_and_infinity(self):
+        for value in (math.nan, math.inf, -math.inf):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    _validate_ai_segments(
+                        [{"start": value, "end": 3}],
+                        10,
+                    )
+
+    def test_rejects_overlapping_segments(self):
+        with self.assertRaisesRegex(ValueError, "overlaps"):
+            _validate_ai_segments(
+                [
+                    {"start": 1, "end": 3},
+                    {"start": 2.5, "end": 4},
+                ],
+                10,
+            )
+
+    def test_rejects_segment_after_source_duration(self):
+        with self.assertRaises(ValueError):
+            _validate_ai_segments(
+                [{"start": 8, "end": 11}],
+                10,
+            )
+
+    def test_rejects_too_many_or_too_long_segments(self):
+        with self.assertRaises(ValueError):
+            _validate_ai_segments(
+                [{"start": i * 2, "end": i * 2 + 1} for i in range(9)],
+                30,
+            )
+        with self.assertRaises(ValueError):
+            _validate_ai_segments(
+                [{"start": 0, "end": 50}],
+                60,
+            )
+
+    def test_caption_is_single_line_and_limited(self):
+        segments, _ = _validate_ai_segments(
+            [{"start": 0, "end": 2, "caption": "A" * 100 + "\\nsecond line"}],
+            10,
+        )
+        self.assertEqual(len(segments[0]["caption"]), 80)
+        self.assertNotIn("\\n", segments[0]["caption"])
+
+
+
+    def test_creates_vertical_montage_with_caption_audio_and_crossfade(self):
+        import subprocess
+        import tempfile
+        import uuid
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import video_editor
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            uploads = root / "uploads"
+            edited = root / "edited"
+            uploads.mkdir()
+            edited.mkdir()
+            filename = uuid.uuid4().hex + ".mp4"
+            source = uploads / filename
+            subprocess.run(
+                [
+                    "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                    "-f", "lavfi", "-i", "testsrc2=size=320x568:rate=30",
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+                    "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", str(source),
+                ],
+                check=True,
+                timeout=30,
+            )
+
+            with patch.object(video_editor, "UPLOAD_DIR", uploads), patch.object(
+                video_editor, "EDITED_DIR", edited
+            ):
+                result = video_editor.create_ai_edited_video(
+                    filename,
+                    [
+                        {"start": 0.5, "end": 1.5, "caption": "First look"},
+                        {"start": 1.6, "end": 2.6, "caption": "Second look"},
+                    ],
+                )
+                output = video_editor.get_edited_video(result["edited_filename"])
+                probe = subprocess.run(
+                    [
+                        "ffprobe", "-v", "error", "-show_entries",
+                        "stream=codec_type,width,height", "-of", "json",
+                        str(output),
+                    ],
+                    capture_output=True, text=True, check=True, timeout=30,
+                )
+                import json
+                streams = json.loads(probe.stdout)["streams"]
+                video = next(stream for stream in streams if stream["codec_type"] == "video")
+                self.assertEqual((video["width"], video["height"]), (1080, 1920))
+                self.assertTrue(any(stream["codec_type"] == "audio" for stream in streams))
+                self.assertEqual(result["transition"], "crossfade")
+                self.assertEqual(result["segments_used"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
