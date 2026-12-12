@@ -220,7 +220,7 @@ def _validate_ai_segments(segments, source_duration):
             raise ValueError(f"AI segment {index} overlaps the previous segment.")
         total_duration += length
         caption = str(segment.get("caption", "") or "").strip()
-        caption = re.sub(r"[\\r\\n]+", " ", caption)
+        caption = re.sub(r"[\r\n]+", " ", caption)
         caption = caption[:80]
         validated.append({"start": start, "end": end, "caption": caption})
 
