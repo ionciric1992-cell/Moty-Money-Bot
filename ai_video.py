@@ -155,7 +155,7 @@ def _parse_edit_plan(plan_text, sampled_times, duration):
         if accepted and start < accepted[-1]["end"]:
             continue
 
-        caption = re.sub(r"[\\r\\n]+", " ", str(item.get("caption", ""))).strip()[:30]
+        caption = re.sub(r"[\r\n]+", " ", str(item.get("caption", ""))).strip()[:30]
         normalized = re.sub(r"[^a-z0-9 ]+", "", caption.casefold())
         tokens = set(normalized.split())
         if tokens and any(
