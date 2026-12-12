@@ -268,6 +268,38 @@ def make_hashtags(topic, profile=None):
     return " ".join(tags[:5])
 
 
+def _number_word(value):
+    words = {
+        1: "one",
+        2: "two",
+        3: "three",
+        4: "four",
+        5: "five",
+    }
+    return words.get(value, str(value))
+
+
+def _requested_item_count(topic, available):
+    """Use an explicit 1–5 count in the topic when it is present."""
+    text = str(topic or "").lower()
+    match = re.search(r"\\b([1-5])\\b", text)
+    if match:
+        return min(int(match.group(1)), available)
+
+    word_counts = {
+        "one": 1,
+        "two": 2,
+        "three": 3,
+        "four": 4,
+        "five": 5,
+    }
+    for word, count in word_counts.items():
+        if re.search(rf"\\b{word}\\b", text):
+            return min(count, available)
+
+    return available
+
+
 def _get_fashion_items(topic):
     topic_type = _fashion_topic_type(topic)
 
@@ -302,7 +334,7 @@ def _build_fashion_body(topic, items, content_type):
         )
 
     elif content_type == "ideas":
-        lines.append("Here are five outfit ideas worth saving:")
+        lines.append(f"Here are {_number_word(len(items))} outfit ideas worth saving:")
 
         for index, item in enumerate(items, start=1):
             lines.append(
@@ -313,7 +345,7 @@ def _build_fashion_body(topic, items, content_type):
         lines.append("Choose the look that suits you best.")
 
     else:
-        lines.append("Here are five practical everyday style tips:")
+        lines.append(f"Here are {_number_word(len(items))} practical everyday style tips:")
 
         for index, item in enumerate(items, start=1):
             lines.append(
@@ -498,7 +530,7 @@ def generate_script(topic, duration=30, style="combined"):
         if content_type == "mistakes":
             hook = (
                 "Are you making these everyday style mistakes? "
-                "Here are five ways to fix them."
+                f"Here are {count_word} ways to fix them."
             )
             cta = (
                 "Which mistake have you noticed? "
@@ -506,14 +538,14 @@ def generate_script(topic, duration=30, style="combined"):
             )
 
         elif content_type == "ideas":
-            hook = "Here are five simple outfit ideas worth saving."
+            hook = f"Here are {count_word} simple outfit ideas worth saving."
             cta = (
                 "Which outfit is your favorite? "
                 "Follow for more everyday outfit ideas."
             )
 
         else:
-            hook = "Want to improve your everyday style? Start with these five tips."
+            hook = f"Want to improve your everyday style? Start with these {count_word} tips."
             cta = (
                 "Save these tips and follow for more "
                 "everyday styling advice."
