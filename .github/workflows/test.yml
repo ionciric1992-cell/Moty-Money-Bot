@@ -3,7 +3,7 @@ name: Moty Bot Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, stability-audit-2026-12]
   workflow_dispatch:
 
 jobs:
