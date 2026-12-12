@@ -349,7 +349,7 @@ def create_ai_edited_video(filename, segments):
                 offset = max(0.0, elapsed - fade_duration)
                 filters.append(
                     f"[{previous_video}][{index}:v]"
-                    f"xfade=transition=fadeblack:duration={fade_duration:.3f}:"
+                    f"xfade=transition=fade:duration={fade_duration:.3f}:"
                     f"offset={offset:.3f}[{next_video}]"
                 )
                 previous_video = next_video
@@ -431,7 +431,7 @@ def create_ai_edited_video(filename, segments):
             "edit_mode": "ai_selected_source_segments_crossfade",
             "segments_used": len(selected),
             "source_segments": selected,
-            "transition": "fade_through_black",
+            "transition": "crossfade",
             "transition_duration_seconds": round(fade_duration, 2) if len(selected) > 1 else 0,
             "duration_seconds": round(actual_duration, 2),
         }
