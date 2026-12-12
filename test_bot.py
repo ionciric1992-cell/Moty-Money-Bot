@@ -19,6 +19,21 @@ class TestMotyBot(unittest.TestCase):
         result = ideas.generate_ideas(1)
         self.assertEqual(len(result), 1)
 
+    def test_fashion_script_respects_explicit_topic_count(self):
+        result = scripts.generate_script("3 Stylish Outfit Ideas for Everyday Wear")
+        self.assertIn("three simple outfit ideas", result["hook"].lower())
+        self.assertIn("three outfit ideas", result["body"].lower())
+        self.assertEqual(len(result["storyboard"]), 6)
+        self.assertEqual(
+            [scene["title"] for scene in result["storyboard"][2:5]],
+            ["WHITE SHIRT AND JEANS", "MONOCHROME LOOK", "SMART LAYERING"],
+        )
+
+    def test_fashion_script_keeps_default_count_without_number(self):
+        result = scripts.generate_script("Everyday outfit ideas")
+        self.assertIn("five simple outfit ideas", result["hook"].lower())
+        self.assertEqual(len(result["storyboard"]), 8)
+
     def test_generate_script(self):
         result = scripts.generate_script("Motivation")
 
