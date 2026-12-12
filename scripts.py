@@ -304,12 +304,13 @@ def _get_fashion_items(topic):
     topic_type = _fashion_topic_type(topic)
 
     if topic_type == "mistakes":
-        return "mistakes", FASHION_MISTAKES
+        items = FASHION_MISTAKES
+    elif topic_type == "ideas":
+        items = FASHION_IDEAS
+    else:
+        items = FASHION_IDEAS
 
-    if topic_type == "ideas":
-        return "ideas", FASHION_IDEAS
-
-    return "tips", FASHION_IDEAS
+    return topic_type, items[:_requested_item_count(topic, len(items))]
 
 
 def _build_fashion_body(topic, items, content_type):
@@ -317,7 +318,7 @@ def _build_fashion_body(topic, items, content_type):
 
     if content_type == "mistakes":
         lines.append(
-            "Here are five common everyday style mistakes "
+            f"Here are {_number_word(len(items))} common everyday style mistakes "
             "and how to fix them:"
         )
 
@@ -526,6 +527,7 @@ def generate_script(topic, duration=30, style="combined"):
 
     if profile["name"] == "Fashion & Lifestyle":
         content_type, items = _get_fashion_items(topic)
+        count_word = _number_word(len(items))
 
         if content_type == "mistakes":
             hook = (
