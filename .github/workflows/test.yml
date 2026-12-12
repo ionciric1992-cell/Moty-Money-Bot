@@ -3,7 +3,9 @@ name: Moty Bot Tests
 
 on:
   push:
-    branches: [main, stability-audit-2026-12, fix/clean-ai-montage-transitions]
+    branches: [main, stability-audit-2026-12, fix/clean-ai-montage-transitions, fix/vertical-video-memory]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
