@@ -283,17 +283,11 @@ def create_ai_edited_video(filename, segments):
                 "setsar=1,fps=30,format=yuv420p,settb=AVTB"
             )
             caption = segment.get("caption", "")
+            caption_paths.append(None)
             if caption:
                 caption_path = EDITED_DIR / f"{work_id}.caption{index}.txt"
                 caption_path.write_text(caption, encoding="utf-8")
-                caption_paths.append(caption_path)
-                escaped_caption_path = str(caption_path).replace("\\", "\\\\").replace(":", "\\:")
-                video_filter += (
-                    f",drawtext=textfile='{escaped_caption_path}':"
-                    "fontcolor=white:fontsize=48:borderw=3:bordercolor=black:"
-                    "box=1:boxcolor=black@0.48:boxborderw=16:"
-                    "x=(w-text_w)/2:y=h*0.78"
-                )
+                caption_paths[-1] = caption_path
             command.extend([
                 "-vf", video_filter,
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
@@ -326,6 +320,12 @@ def create_ai_edited_video(filename, segments):
             if has_audio:
                 single_command.extend(["-map", "0:a:0?"])
             single_command.extend([
+                "-vf", (
+                    f"drawtext=textfile='{str(caption_paths[0]).replace(chr(92), chr(92)*2).replace(':', chr(92)+':')}':"
+                    "fontcolor=white:fontsize=48:borderw=3:bordercolor=black:"
+                    "box=1:boxcolor=black@0.48:boxborderw=16:"
+                    "x=(w-text_w)/2:y=h*0.78"
+                ) if caption_paths[0] else "null",
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
                 "-pix_fmt", "yuv420p", "-r", "30", "-threads", "1",
             ])
@@ -346,7 +346,7 @@ def create_ai_edited_video(filename, segments):
                 offset = max(0.0, elapsed - fade_duration)
                 filters.append(
                     f"[{previous_video}][{index}:v]"
-                    f"xfade=transition=fade:duration={fade_duration:.3f}:"
+                    f"xfade=transition=fadeblack:duration={fade_duration:.3f}:"
                     f"offset={offset:.3f}[{next_video}]"
                 )
                 previous_video = next_video
@@ -366,6 +366,29 @@ def create_ai_edited_video(filename, segments):
             ]
             for segment_path in segment_paths:
                 command.extend(["-i", str(segment_path)])
+            # Apply captions only after transitions. This prevents outgoing and
+            # incoming captions from blending into each other during xfade.
+            caption_timeline = 0.0
+            for index, segment in enumerate(selected):
+                segment_duration = segment_durations[index]
+                caption_start = caption_timeline + (fade_duration if index > 0 else 0.0)
+                caption_end = caption_timeline + segment_duration - (
+                    fade_duration if index < len(selected) - 1 else 0.0
+                )
+                if caption_paths[index] and caption_end > caption_start:
+                    caption_path = str(caption_paths[index]).replace("\\", "\\\\").replace(":", "\\:")
+                    next_label = f"vc{index}"
+                    filters.append(
+                        f"[{previous_video}]drawtext=textfile='{caption_path}':"
+                        "fontcolor=white:fontsize=48:borderw=3:bordercolor=black:"
+                        "box=1:boxcolor=black@0.48:boxborderw=16:"
+                        "x=(w-text_w)/2:y=h*0.78:"
+                        f"enable='between(t,{caption_start:.3f},{caption_end:.3f})'"
+                        f"[{next_label}]"
+                    )
+                    previous_video = next_label
+                caption_timeline += segment_duration - (fade_duration if index < len(selected) - 1 else 0.0)
+
             command.extend(["-filter_complex", ";".join(filters), "-map", f"[{previous_video}]"])
             if has_audio:
                 command.extend(["-map", f"[{previous_audio}]"])
@@ -405,13 +428,13 @@ def create_ai_edited_video(filename, segments):
             "edit_mode": "ai_selected_source_segments_crossfade",
             "segments_used": len(selected),
             "source_segments": selected,
-            "transition": "crossfade",
+            "transition": "fade_through_black",
             "transition_duration_seconds": round(fade_duration, 2) if len(selected) > 1 else 0,
             "duration_seconds": round(actual_duration, 2),
         }
     finally:
         for path in [temporary_output, *segment_paths, *caption_paths]:
-            if path.exists():
+            if path and path.exists():
                 try:
                     path.unlink()
                 except OSError:

@@ -3,7 +3,7 @@ name: Moty Bot Tests
 
 on:
   push:
-    branches: [main, stability-audit-2026-12]
+    branches: [main, stability-audit-2026-12, fix/clean-ai-montage-transitions]
   workflow_dispatch:
 
 jobs:
@@ -24,5 +24,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Install FFmpeg for video regression tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
       - name: Run tests
-        run: python -m unittest test_bot.py
+        run: |
+          python -m unittest test_bot.py
+          python -m unittest discover -s tests -p "test_*.py"
