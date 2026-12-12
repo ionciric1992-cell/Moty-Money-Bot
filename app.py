@@ -242,7 +242,10 @@ td, th { padding: 9px; border-bottom: 1px solid #4b5563; text-align: left; }
 <a href="/login">TikTok Login</a>
 <a href="/token-status">Token Status</a>
 <a href="/tiktok-profile">TikTok Profile</a>
-<a href="/app-logout">Log out</a>
+<form method="POST" action="/app-logout" style="display:inline; margin:0;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="button" type="submit">Log out</button>
+</form>
 </nav>
 {{ content|safe }}
 </div>
