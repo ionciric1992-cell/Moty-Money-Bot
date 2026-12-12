@@ -1,4 +1,5 @@
 import logging
+import math
 import re
 import subprocess
 import uuid
@@ -204,6 +205,8 @@ def _validate_ai_segments(segments, source_duration):
             raise ValueError(
                 f"AI segment {index} must include numeric start and end timestamps."
             ) from exc
+        if not math.isfinite(start) or not math.isfinite(end):
+            raise ValueError(f"AI segment {index} timestamps must be finite numbers.")
         if start < 0 or end <= start:
             raise ValueError(f"AI segment {index} has invalid timestamps.")
         if end > source_duration:
@@ -213,6 +216,8 @@ def _validate_ai_segments(segments, source_duration):
             raise ValueError(
                 f"AI segment {index} is too short. Minimum is {MIN_SEGMENT_DURATION} seconds."
             )
+        if validated and start < validated[-1]["end"]:
+            raise ValueError(f"AI segment {index} overlaps the previous segment.")
         total_duration += length
         caption = str(segment.get("caption", "") or "").strip()
         caption = re.sub(r"[\\r\\n]+", " ", caption)
