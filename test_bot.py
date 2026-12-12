@@ -44,6 +44,44 @@ class TestMotyBot(unittest.TestCase):
     5
         )
 
+    def test_fashion_script_matches_number_in_topic(self):
+        result = scripts.generate_script(
+            "3 Stylish Outfit Ideas for Everyday Wear",
+            duration=30,
+        )
+
+        self.assertIn("Here are 3 simple outfit ideas", result["hook"])
+        self.assertIn("Here are 3 outfit ideas", result["body"])
+        item_scenes = [
+            scene for scene in result["storyboard"]
+            if scene["title"] in {
+                "WHITE SHIRT AND JEANS",
+                "MONOCHROME LOOK",
+                "SMART LAYERING",
+                "ACCESSORY UPDATE",
+                "WEEKEND OUTFIT",
+            }
+        ]
+        self.assertEqual(len(item_scenes), 3)
+        self.assertEqual(
+            [scene["title"] for scene in item_scenes],
+            ["WHITE SHIRT AND JEANS", "MONOCHROME LOOK", "SMART LAYERING"],
+        )
+
+    def test_fashion_storyboard_stays_within_requested_duration(self):
+        result = scripts.generate_script(
+            "3 outfit ideas for everyday wear",
+            duration=30,
+        )
+
+        self.assertEqual(result["duration_seconds"], 30)
+        self.assertEqual(result["storyboard"][0]["start_time"], 0)
+        self.assertEqual(result["storyboard"][-1]["end_time"], 30)
+        for scene in result["storyboard"]:
+            self.assertLess(scene["start_time"], scene["end_time"])
+            self.assertGreaterEqual(scene["start_time"], 0)
+            self.assertLessEqual(scene["end_time"], 30)
+
     def test_analytics_record_video(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             original_file = analytics.DATA_FILE
