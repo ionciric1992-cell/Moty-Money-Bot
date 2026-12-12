@@ -103,7 +103,7 @@ class TestAiMontageValidation(unittest.TestCase):
         from video_editor import _validate_ai_segments
         segments, total = _validate_ai_segments(
             [
-                {"start": 1, "end": 3, "caption": "  Look\\n here  "},
+                {"start": 1, "end": 3, "caption": "  Look\n here  "},
                 {"start": 4, "end": 6, "caption": "Second moment"},
             ],
             10,
