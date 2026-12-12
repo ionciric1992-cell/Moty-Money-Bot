@@ -161,7 +161,7 @@ def _parse_edit_plan(plan_text, sampled_times, duration):
         if tokens and any(
             normalized == previous_text
             or (tokens and previous_tokens and
-                len(tokens & previous_tokens) / len(tokens | previous_tokens) >= 0.70)
+                len(tokens & previous_tokens) / len(tokens | previous_tokens) >= 0.65)
             for previous_text, previous_tokens in caption_tokens
         ):
             caption = ""
