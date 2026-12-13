@@ -175,28 +175,38 @@ def _captions_are_too_similar(first, second):
     )
 
 
-def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=None, maximum_duration=None, minimum_segments=None, minimum_timeline_span=0.55):
-    """Validate AI-selected moments and remove repeated or near-identical captions."""
+def _visual_signatures_are_similar(first, second):
+    """Compare AI-reported visual evidence independently from timing."""
+    first_words = set(_caption_content_words(first))
+    second_words = set(_caption_content_words(second))
+    if not first_words or not second_words:
+        return True
+    return len(first_words & second_words) / len(first_words | second_words) >= 0.60
+
+
+def _validate_edit_plan(
+    plan_text, sampled_times, duration, target_min_duration=None,
+    maximum_duration=None, minimum_segments=None, minimum_timeline_span=0.55,
+):
+    """Validate AI plan and return a specific failure status."""
     try:
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text.strip(), flags=re.I)
         payload = json.loads(cleaned)
-    except (TypeError, json.JSONDecodeError):
-        return []
+    except (AttributeError, TypeError, json.JSONDecodeError):
+        return {"status": "invalid_ai_response", "segments": []}
 
-    proposed = payload.get("segments", []) if isinstance(payload, dict) else []
+    proposed = payload.get("segments") if isinstance(payload, dict) else None
     if not isinstance(proposed, list):
-        return []
+        return {"status": "invalid_ai_response", "segments": []}
 
     minimum = 3.0 if duration >= 20 else 1.5
     accepted = []
-    accepted_captions = []
-
+    signatures = []
     for item in proposed[:7]:
         if not isinstance(item, dict):
             continue
         try:
-            start = float(item["start"])
-            end = float(item["end"])
+            start, end = float(item["start"]), float(item["end"])
         except (KeyError, TypeError, ValueError):
             continue
         if not (0 <= start < end <= duration and minimum <= end - start <= 5.0):
@@ -206,36 +216,55 @@ def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=Non
         if accepted and start < accepted[-1]["end"]:
             continue
 
+        signature = re.sub(r"[\r\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
+        if duration < 20 and not signature:
+            continue
         caption = re.sub(r"[\r\n]+", " ", str(item.get("caption", ""))).strip()[:30]
-        if caption and any(
-            _captions_are_too_similar(caption, previous)
-            for previous in accepted_captions
-        ):
-            # Keep the selected footage but suppress a repeated caption.
+        if caption and any(_captions_are_too_similar(caption, x["caption"]) for x in accepted if x["caption"]):
             caption = ""
-        elif caption:
-            accepted_captions.append(caption)
-
         accepted.append({
-            "start": round(start, 3),
-            "end": round(end, 3),
-            "caption": caption,
+            "start": round(start, 3), "end": round(end, 3),
+            "caption": caption, "visual_signature": signature,
         })
+        signatures.append(signature)
 
-    total_duration = sum(item["end"] - item["start"] for item in accepted)
-    if target_min_duration is not None:
-        # Long-source montage plans must contain enough distinct selections
-        # and cover the source timeline instead of clustering in one section.
-        required_segments = minimum_segments if minimum_segments is not None else 5
-        if total_duration + 1e-6 < target_min_duration or len(accepted) < required_segments:
-            return []
-        if maximum_duration is not None and total_duration > maximum_duration + 1e-6:
-            return []
-        midpoints = [(item["start"] + item["end"]) / 2 for item in accepted]
-        if midpoints[-1] - midpoints[0] < duration * minimum_timeline_span:
-            return []
+    if not accepted:
+        return {"status": "invalid_ai_response", "segments": []}
 
-    return accepted
+    required = minimum_segments if minimum_segments is not None else (5 if duration >= 20 else 2)
+    if len(accepted) < required:
+        return {"status": "too_few_moments", "segments": []}
+
+    # This visual-similarity gate is intentionally separate from duration and timeline checks.
+    if duration < 20:
+        for index, signature in enumerate(signatures):
+            if any(_visual_signatures_are_similar(signature, prior) for prior in signatures[:index]):
+                return {"status": "repetitive_visual_moments", "segments": []}
+
+    total = sum(x["end"] - x["start"] for x in accepted)
+    if target_min_duration is not None and total + 1e-6 < target_min_duration:
+        return {"status": "insufficient_duration", "segments": []}
+    if maximum_duration is not None and total > maximum_duration + 1e-6:
+        return {"status": "duration_out_of_range", "segments": []}
+
+    midpoints = [(x["start"] + x["end"]) / 2 for x in accepted]
+    if target_min_duration is not None and midpoints[-1] - midpoints[0] < duration * minimum_timeline_span:
+        return {"status": "insufficient_timeline_span", "segments": []}
+
+    for item in accepted:
+        item.pop("visual_signature", None)
+    return {"status": "ready", "segments": accepted}
+
+
+def _parse_edit_plan(
+    plan_text, sampled_times, duration, target_min_duration=None,
+    maximum_duration=None, minimum_segments=None, minimum_timeline_span=0.55,
+):
+    """Compatibility wrapper returning only validated segments."""
+    return _validate_edit_plan(
+        plan_text, sampled_times, duration, target_min_duration,
+        maximum_duration, minimum_segments, minimum_timeline_span,
+    )["segments"]
 
 
 def analyze_video(filename):
@@ -346,7 +375,7 @@ def analyze_video(filename):
             "Create a conservative TikTok montage plan using ONLY the supplied "
             "sampled timestamps and visual report. Return valid JSON only with "
             "this shape: {\"segments\":[{\"start\":number,"
-            "\"end\":number,\"caption\":string}]}. For a source this long, "
+            "\"end\":number,\"caption\":string,\"visual_signature\":string}]}. For a source this long, "
             f"aim for a combined selected-source duration of {target_min:.1f} to "
             f"{target_max:.1f} seconds. Choose 5 to 7 strong, visually distinct "
             "moments when the source is at least 20 seconds; otherwise choose "
@@ -365,6 +394,7 @@ def analyze_video(filename):
             "visible in the sampled frames. Do not select multiple timestamps "
             "from what appears to be the same unchanged pose or scene. Do not invent "
             "movement between still frames. "
+            "Include a visual_signature for each segment: a concise description of visible pose, framing, or object detail at the sampled timestamp. "
             "Write one natural, concise on-screen caption per distinct scene, "
             "based only on visible details nearest its midpoint. Use natural "
             "English and correct grammar; 2 to 5 words, maximum 30 characters. "
@@ -387,7 +417,7 @@ def analyze_video(filename):
         )
         plan_text = (plan_response.output_text or "").strip()
         required_minimum = target_min
-        edit_segments = _parse_edit_plan(
+        plan_result = _validate_edit_plan(
             plan_text, sampled_times, duration,
             target_min_duration=required_minimum,
             maximum_duration=target_max if duration < 20 else None,
@@ -395,8 +425,9 @@ def analyze_video(filename):
             minimum_timeline_span=required_timeline_span,
         )
 
-        # One constrained retry if the first plan is too short. Never pad the
-        # montage with invented or unreviewed source intervals.
+        edit_segments = plan_result["segments"]
+
+        # One constrained retry if the first plan is rejected. Never pad the montage.
         if not edit_segments:
             if duration >= 20:
                 retry_prompt = (
@@ -419,6 +450,7 @@ def analyze_video(filename):
                     "1.5 to 5.0 seconds and contain an actual sampled timestamp. "
                 )
             retry_prompt += (
+                "For every short-source segment, include a distinct visual_signature grounded in a sampled frame. " +
                 "Do not repeat footage to reach the duration target. Do not select "
                 "the same unchanged pose or scene more than once. Do not invent "
                 "movement between still frames. Use different captions only when "
@@ -429,13 +461,14 @@ def analyze_video(filename):
             )
             retry_response = client.responses.create(model=MODEL, input=retry_prompt)
             retry_text = (retry_response.output_text or "").strip()
-            edit_segments = _parse_edit_plan(
+            plan_result = _validate_edit_plan(
                 retry_text, sampled_times, duration,
                 target_min_duration=required_minimum,
                 maximum_duration=target_max if duration < 20 else None,
                 minimum_segments=required_segments,
                 minimum_timeline_span=required_timeline_span,
             )
+            edit_segments = plan_result["segments"]
 
         return {
             "filename": filename,
@@ -444,5 +477,5 @@ def analyze_video(filename):
             "model": MODEL,
             "analysis": report,
             "edit_segments": edit_segments,
-            "edit_plan_status": "ready" if edit_segments else "no_reliable_segments",
+            "edit_plan_status": "ready" if edit_segments else plan_result["status"],
         }
