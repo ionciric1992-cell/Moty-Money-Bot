@@ -351,7 +351,7 @@ def create_ai_edited_video(filename, segments):
         else:
             # Keep transitions subtle and short; ensure they fit even the
             # shortest selected interval. 0.30s is the target duration.
-            fade_duration = min(0.30, min(segment_durations) / 2.0)
+            fade_duration = min(0.20, min(segment_durations) / 2.0)
             filters = []
             previous_video = "0:v"
             previous_audio = "0:a"
@@ -361,7 +361,7 @@ def create_ai_edited_video(filename, segments):
                 offset = max(0.0, elapsed - fade_duration)
                 filters.append(
                     f"[{previous_video}][{index}:v]"
-                    f"xfade=transition=fade:duration={fade_duration:.3f}:"
+                    f"xfade=transition=fadeblack:duration={fade_duration:.3f}:"
                     f"offset={offset:.3f}[{next_video}]"
                 )
                 previous_video = next_video
@@ -447,7 +447,7 @@ def create_ai_edited_video(filename, segments):
             "edit_mode": "ai_selected_source_segments_crossfade",
             "segments_used": len(selected),
             "source_segments": selected,
-            "transition": "crossfade",
+            "transition": "fadeblack",
             "transition_duration_seconds": round(fade_duration, 2) if len(selected) > 1 else 0,
             "duration_seconds": round(actual_duration, 2),
         }
