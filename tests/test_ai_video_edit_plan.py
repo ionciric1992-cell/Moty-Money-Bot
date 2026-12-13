@@ -1,6 +1,6 @@
 import unittest
 
-from ai_video import _parse_edit_plan
+from ai_video import _parse_edit_plan, _validate_edit_plan
 
 
 class ParseAIEditPlanTests(unittest.TestCase):
@@ -138,9 +138,9 @@ class ParseAIEditPlanTests(unittest.TestCase):
 
     def test_requires_sixty_percent_coverage_for_short_source(self):
         plan = """{"segments": [
-            {"start": 0.5, "end": 3.5, "caption": "Opening outfit"},
-            {"start": 4.5, "end": 7.5, "caption": "Seated pose"},
-            {"start": 9.0, "end": 11.0, "caption": "Sunglasses detail"}
+            {"start": 0.5, "end": 3.5, "caption": "Opening outfit", "visual_signature": "standing full-body outfit"},
+            {"start": 4.5, "end": 7.5, "caption": "Seated pose", "visual_signature": "seated with elbows on knees"},
+            {"start": 9.0, "end": 11.0, "caption": "Sunglasses detail", "visual_signature": "close-up holding sunglasses"}
         ]}"""
         result = _parse_edit_plan(
             plan, [1, 5, 10], 12.3,
@@ -153,8 +153,8 @@ class ParseAIEditPlanTests(unittest.TestCase):
 
     def test_rejects_short_source_plan_below_sixty_percent(self):
         plan = """{"segments": [
-            {"start": 0.5, "end": 2.5, "caption": "Opening look"},
-            {"start": 4.5, "end": 6.5, "caption": "Seated pose"}
+            {"start": 0.5, "end": 2.5, "caption": "Opening look", "visual_signature": "standing full-body outfit"},
+            {"start": 4.5, "end": 6.5, "caption": "Seated pose", "visual_signature": "seated with elbows on knees"}
         ]}"""
         result = _parse_edit_plan(
             plan, [1, 5], 12.3,
@@ -166,8 +166,8 @@ class ParseAIEditPlanTests(unittest.TestCase):
 
     def test_accepts_two_distinct_short_source_segments_when_coverage_is_met(self):
         plan = """{"segments": [
-            {"start": 0.5, "end": 4.5, "caption": "Opening outfit"},
-            {"start": 7.5, "end": 11.5, "caption": "Final close-up"}
+            {"start": 0.5, "end": 4.5, "caption": "Opening outfit", "visual_signature": "standing full-body outfit"},
+            {"start": 7.5, "end": 11.5, "caption": "Final close-up", "visual_signature": "close-up holding sunglasses"}
         ]}"""
         result = _parse_edit_plan(
             plan, [1, 8], 12.3,
@@ -176,6 +176,35 @@ class ParseAIEditPlanTests(unittest.TestCase):
             minimum_timeline_span=0.35,
         )
         self.assertEqual(len(result), 2)
+
+
+    def test_reports_repeated_visual_moments_separately(self):
+        plan = """{"segments": [
+            {"start": 0.5, "end": 4.5, "caption": "Opening look", "visual_signature": "person seated wearing black outfit"},
+            {"start": 7.5, "end": 11.5, "caption": "Final look", "visual_signature": "person seated wearing black outfit"}
+        ]}"""
+        result = _validate_edit_plan(
+            plan, [1, 8], 12.3, target_min_duration=12.3 * 0.60,
+            maximum_duration=12.3 * 0.70, minimum_segments=2,
+            minimum_timeline_span=0.35,
+        )
+        self.assertEqual(result["status"], "repetitive_visual_moments")
+
+    def test_reports_insufficient_timeline_span(self):
+        plan = """{"segments": [
+            {"start": 0.5, "end": 4.5, "caption": "First", "visual_signature": "standing full body"},
+            {"start": 4.6, "end": 8.6, "caption": "Second", "visual_signature": "close-up face and glasses"}
+        ]}"""
+        result = _validate_edit_plan(
+            plan, [1, 5, 8], 12.3, target_min_duration=12.3 * 0.60,
+            maximum_duration=12.3 * 0.70, minimum_segments=2,
+            minimum_timeline_span=0.35,
+        )
+        self.assertEqual(result["status"], "insufficient_timeline_span")
+
+    def test_reports_invalid_ai_json(self):
+        result = _validate_edit_plan("not json", [1], 12.3, target_min_duration=7.38)
+        self.assertEqual(result["status"], "invalid_ai_response")
 
     def test_malformed_json_returns_empty_plan(self):
         self.assertEqual(_parse_edit_plan("not json", [1], 10), [])
