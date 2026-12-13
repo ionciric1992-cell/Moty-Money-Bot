@@ -292,7 +292,7 @@ def _expand_short_source_segments(plan_text, sampled_times, duration,
     and the two selected intervals cannot overlap.
     """
     try:
-        cleaned = re.sub(r"^```(?:json)?\\s*|\\s*```$", "", plan_text.strip(), flags=re.I)
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text.strip(), flags=re.I)
         payload = json.loads(cleaned)
     except (AttributeError, TypeError, json.JSONDecodeError):
         return None
@@ -313,10 +313,10 @@ def _expand_short_source_segments(plan_text, sampled_times, duration,
             return None
         if not any(start <= stamp <= end for stamp in sampled_times):
             return None
-        signature = re.sub(r"[\\r\\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
+        signature = re.sub(r"[\r\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
         if not signature:
             return None
-        caption = re.sub(r"[\\r\\n]+", " ", str(item.get("caption", ""))).strip()[:30]
+        caption = re.sub(r"[\r\n]+", " ", str(item.get("caption", ""))).strip()[:30]
         segments.append({
             "start": start, "end": end,
             "caption": caption, "visual_signature": signature,
@@ -574,7 +574,7 @@ def analyze_video(filename):
                 "movement between still frames. Use different captions only when "
                 "the visual subject/action really differs; otherwise leave the "
                 "caption empty. If the target cannot be met with genuinely distinct "
-                "visible moments, return {\"segments\":[]} . Return JSON only.\\n"
+                "visible moments, return {\"segments\":[]} . Return JSON only.\n"
                 f"Observed timestamps: {sampled_times}. Visual report: {report}"
             )
             retry_response = client.responses.create(model=MODEL, input=retry_prompt)
