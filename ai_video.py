@@ -397,6 +397,10 @@ def analyze_video(filename):
         min_segment = 2.5 if duration >= 20 else 1.5
         required_segments = 5 if duration >= 20 else 2
         required_timeline_span = 0.55 if duration >= 20 else 0.35
+        # For short sources, explicitly distribute the minimum coverage across
+        # the required moments so a two-moment plan cannot pass the prompt with
+        # two individually short clips whose combined duration is insufficient.
+        short_source_min_segment = max(min_segment, target_min / required_segments)
         plan_prompt = (
             "Create a conservative TikTok montage plan using ONLY the supplied "
             "sampled timestamps and visual report. Return valid JSON only with "
@@ -407,7 +411,11 @@ def analyze_video(filename):
             "moments when the source is at least 20 seconds; otherwise choose "
             "at least 2 genuinely distinct moments and use 60 to 70 percent of "
             "the useful source footage when the visual evidence supports it. "
-            f"Each segment must be {max(min_segment, 3.0) if duration >= 20 else min_segment:.1f} "
+            f"For a short source, each of the required 2 moments must be at least "
+            f"{short_source_min_segment:.2f} seconds so their combined duration can "
+            f"reach the {target_min:.2f}-second minimum; keep the total at or below "
+            f"{target_max:.2f} seconds. "
+            f"Each segment must be {max(min_segment, 3.0) if duration >= 20 else short_source_min_segment:.2f} "
             "to 5.0 seconds long, "
             "contain at least one supplied sampled timestamp, and stay within "
             "the source duration. Keep segments chronological, non-overlapping, "
@@ -471,9 +479,12 @@ def analyze_video(filename):
                     "Return corrected JSON with at least two and at most seven "
                     "non-overlapping, chronological, genuinely different moments. "
                     "Selected source duration MUST be between "
-                    f"{required_minimum:.1f} and {target_max:.1f} seconds, covering "
-                    "at least 35% of the source timeline. Each segment must be "
-                    "1.5 to 5.0 seconds and contain an actual sampled timestamp. "
+                    f"{required_minimum:.2f} and {target_max:.2f} seconds, covering "
+                    "at least 35% of the source timeline. When using exactly two "
+                    f"moments, EACH must be at least {short_source_min_segment:.2f} "
+                    "seconds so the combined duration reaches the minimum. Each "
+                    "segment must be at most 5.0 seconds and contain an actual "
+                    "sampled timestamp. "
                 )
             retry_prompt += (
                 "For every short-source segment, include a distinct visual_signature grounded in a sampled frame. " +
