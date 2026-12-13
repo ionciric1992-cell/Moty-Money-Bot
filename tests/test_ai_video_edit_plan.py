@@ -178,6 +178,24 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(len(result), 2)
 
 
+
+    def test_reports_numeric_diagnostics_for_12_3_second_source(self):
+        plan = """{"segments": [
+            {"start": 0.5, "end": 2.5, "caption": "Opening", "visual_signature": "standing full body pose"},
+            {"start": 4.5, "end": 6.5, "caption": "Middle", "visual_signature": "seated side pose"}
+        ]}"""
+        result = _validate_edit_plan(
+            plan, [1, 5], 12.3, target_min_duration=12.3 * 0.60,
+            maximum_duration=12.3 * 0.70, minimum_segments=2,
+            minimum_timeline_span=0.35,
+        )
+        self.assertEqual(result["status"], "insufficient_duration")
+        self.assertEqual(result["diagnostics"]["source_duration_seconds"], 12.3)
+        self.assertEqual(result["diagnostics"]["selected_duration_seconds"], 4.0)
+        self.assertEqual(result["diagnostics"]["coverage_percent"], 32.5)
+        self.assertEqual(result["diagnostics"]["required_duration_seconds"], 7.38)
+        self.assertEqual(result["diagnostics"]["accepted_moments"], 2)
+
     def test_reports_repeated_visual_moments_separately(self):
         plan = """{"segments": [
             {"start": 0.5, "end": 4.5, "caption": "Opening look", "visual_signature": "person seated wearing black outfit"},
