@@ -282,6 +282,87 @@ def _validate_edit_plan(
     return _edit_plan_result("ready", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
 
+
+def _expand_short_source_segments(plan_text, sampled_times, duration,
+                                  target_min_duration, maximum_duration):
+    """Expand exactly two anchored short-source moments into adjacent source footage.
+
+    The original sampled-frame midpoint remains the anchor. Expansion is bounded
+    by the source edges and the neighboring segment, so footage is never repeated
+    and the two selected intervals cannot overlap.
+    """
+    try:
+        cleaned = re.sub(r"^```(?:json)?\\s*|\\s*```$", "", plan_text.strip(), flags=re.I)
+        payload = json.loads(cleaned)
+    except (AttributeError, TypeError, json.JSONDecodeError):
+        return None
+
+    proposed = payload.get("segments") if isinstance(payload, dict) else None
+    if not isinstance(proposed, list) or len(proposed) != 2:
+        return None
+
+    segments = []
+    for item in proposed:
+        if not isinstance(item, dict):
+            return None
+        try:
+            start, end = float(item["start"]), float(item["end"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if not (0 <= start < end <= duration and 1.5 <= end - start <= 5.0):
+            return None
+        if not any(start <= stamp <= end for stamp in sampled_times):
+            return None
+        signature = re.sub(r"[\\r\\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
+        if not signature:
+            return None
+        caption = re.sub(r"[\\r\\n]+", " ", str(item.get("caption", ""))).strip()[:30]
+        segments.append({
+            "start": start, "end": end,
+            "caption": caption, "visual_signature": signature,
+        })
+
+    segments.sort(key=lambda item: item["start"])
+    if segments[0]["end"] > segments[1]["start"]:
+        return None
+    if _visual_signatures_are_similar(
+        segments[0]["visual_signature"], segments[1]["visual_signature"]
+    ):
+        return None
+
+    required_each = target_min_duration / 2.0
+    expanded = []
+    for index, item in enumerate(segments):
+        lower_bound = expanded[-1]["end"] if expanded else 0.0
+        upper_bound = segments[index + 1]["start"] if index + 1 < len(segments) else duration
+        if upper_bound - lower_bound + 1e-6 < required_each:
+            return None
+
+        midpoint = (item["start"] + item["end"]) / 2.0
+        start = midpoint - required_each / 2.0
+        end = start + required_each
+        if start < lower_bound:
+            end += lower_bound - start
+            start = lower_bound
+        if end > upper_bound:
+            start -= end - upper_bound
+            end = upper_bound
+        if start < lower_bound - 1e-6 or end > upper_bound + 1e-6:
+            return None
+
+        expanded.append({
+            "start": round(start, 3),
+            "end": round(end, 3),
+            "caption": item["caption"],
+            "visual_signature": item["visual_signature"],
+        })
+
+    selected = sum(item["end"] - item["start"] for item in expanded)
+    if selected + 1e-6 < target_min_duration or selected > maximum_duration + 1e-6:
+        return None
+
+    return json.dumps({"segments": expanded})
+
 def _parse_edit_plan(
     plan_text, sampled_times, duration, target_min_duration=None,
     maximum_duration=None, minimum_segments=None, minimum_timeline_span=0.55,
@@ -506,6 +587,30 @@ def analyze_video(filename):
                 minimum_timeline_span=required_timeline_span,
             )
             edit_segments = plan_result["segments"]
+
+            # A short source may contain enough adjacent footage even when the
+            # model under-allocates its two valid moments. Expand only those
+            # same anchored moments; never duplicate or overlap source footage.
+            if (
+                not edit_segments
+                and duration < 20
+                and plan_result["status"] == "insufficient_duration"
+            ):
+                repaired_plan = _expand_short_source_segments(
+                    retry_text, sampled_times, duration,
+                    target_min, target_max,
+                )
+                if repaired_plan:
+                    repaired_result = _validate_edit_plan(
+                        repaired_plan, sampled_times, duration,
+                        target_min_duration=required_minimum,
+                        maximum_duration=target_max,
+                        minimum_segments=required_segments,
+                        minimum_timeline_span=required_timeline_span,
+                    )
+                    if repaired_result["status"] == "ready":
+                        plan_result = repaired_result
+                        edit_segments = repaired_result["segments"]
 
         return {
             "filename": filename,
