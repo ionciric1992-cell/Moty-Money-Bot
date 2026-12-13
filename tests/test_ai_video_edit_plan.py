@@ -46,6 +46,32 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["caption"], "First")
 
+    def test_rejects_long_source_plan_below_target_duration(self):
+        plan = """{"segments": [
+            {"start": 1, "end": 4, "caption": "First"},
+            {"start": 5, "end": 8, "caption": "Second"},
+            {"start": 9, "end": 12, "caption": "Third"},
+            {"start": 13, "end": 16, "caption": "Fourth"}
+        ]}"""
+        result = _parse_edit_plan(
+            plan, [2, 6, 10, 14], 32, target_min_duration=15.0
+        )
+        self.assertEqual(result, [])
+
+    def test_accepts_long_source_plan_meeting_target_duration(self):
+        plan = """{"segments": [
+            {"start": 1, "end": 4, "caption": "First"},
+            {"start": 5, "end": 8, "caption": "Second"},
+            {"start": 9, "end": 12, "caption": "Third"},
+            {"start": 13, "end": 16, "caption": "Fourth"},
+            {"start": 17, "end": 20, "caption": "Fifth"}
+        ]}"""
+        result = _parse_edit_plan(
+            plan, [2, 6, 10, 14, 18], 32, target_min_duration=15.0
+        )
+        self.assertEqual(len(result), 5)
+        self.assertEqual(sum(x["end"] - x["start"] for x in result), 15.0)
+
     def test_malformed_json_returns_empty_plan(self):
         self.assertEqual(_parse_edit_plan("not json", [1], 10), [])
 
