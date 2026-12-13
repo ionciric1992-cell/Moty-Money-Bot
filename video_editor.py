@@ -300,6 +300,13 @@ def create_ai_edited_video(filename, segments):
                 caption_path = EDITED_DIR / f"{work_id}.caption{index}.txt"
                 caption_path.write_text(caption, encoding="utf-8")
                 caption_paths[-1] = caption_path
+                caption_file = str(caption_path).replace("\\\\", "\\\\\\\\").replace(":", "\\\\:")
+                video_filter += (
+                    f",drawtext=textfile='{caption_file}':"
+                    "fontcolor=white:fontsize=16:borderw=2:bordercolor=black:"
+                    "box=1:boxcolor=black@0.48:boxborderw=6:"
+                    "x=(w-text_w)/2:y=h*0.78"
+                )
             command.extend([
                 "-vf", video_filter,
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
@@ -349,79 +356,71 @@ def create_ai_edited_video(filename, segments):
             single_command.extend(["-movflags", "+faststart", str(temporary_output)])
             _run_ffmpeg(single_command, temporary_output)
         else:
-            # Keep transitions subtle and short; ensure they fit even the
-            # shortest selected interval. 0.30s is the target duration.
+            # Join clips incrementally. Each FFmpeg transition process receives
+            # exactly two inputs, avoiding a large multi-input xfade graph.
             fade_duration = min(0.20, min(segment_durations) / 2.0)
-            filters = []
-            previous_video = "0:v"
-            previous_audio = "0:a"
-            elapsed = segment_durations[0]
+            current_path = segment_paths[0]
+            current_duration = segment_durations[0]
+            merge_paths = []
+
             for index in range(1, len(segment_paths)):
-                next_video = f"vx{index}"
-                offset = max(0.0, elapsed - fade_duration)
-                filters.append(
-                    f"[{previous_video}][{index}:v]"
-                    f"xfade=transition=fadeblack:duration={fade_duration:.3f}:"
-                    f"offset={offset:.3f}[{next_video}]"
-                )
-                previous_video = next_video
+                next_path = EDITED_DIR / f"{work_id}.merge{index}.mp4"
+                merge_paths.append(next_path)
+                offset = max(0.0, current_duration - fade_duration)
+                filters = [
+                    "[0:v]settb=AVTB[v0];[1:v]settb=AVTB[v1];"
+                    f"[v0][v1]xfade=transition=fadeblack:"
+                    f"duration={fade_duration:.3f}:offset={offset:.3f},"
+                    "setsar=1,fps=30,format=yuv420p,settb=AVTB[vout]"
+                ]
                 if has_audio:
-                    next_audio = f"ax{index}"
                     filters.append(
-                        f"[{previous_audio}][{index}:a]"
-                        f"acrossfade=d={fade_duration:.3f}:c1=tri:c2=tri"
-                        f"[{next_audio}]"
+                        f"[0:a][1:a]acrossfade=d={fade_duration:.3f}:"
+                        "c1=tri:c2=tri[aout]"
                     )
-                    previous_audio = next_audio
-                elapsed += segment_durations[index] - fade_duration
 
-            command = [
+                command = [
+                    "ffmpeg", "-hide_banner", "-loglevel", "warning",
+                    "-nostdin", "-y", "-filter_complex_threads", "1",
+                    "-threads", "1", "-i", str(current_path),
+                    "-threads", "1", "-i", str(segment_paths[index]),
+                    "-filter_complex", ";".join(filters),
+                    "-map", "[vout]",
+                ]
+                if has_audio:
+                    command.extend(["-map", "[aout]"])
+                command.extend([
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                    "-pix_fmt", "yuv420p", "-r", "30", "-threads", "1",
+                ])
+                if has_audio:
+                    command.extend([
+                        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+                    ])
+                command.extend(["-movflags", "+faststart", str(next_path)])
+                _run_ffmpeg(command, next_path)
+
+                current_duration += segment_durations[index] - fade_duration
+                current_path = next_path
+
+            # Upscale only once after all low-resolution pairwise joins.
+            final_command = [
                 "ffmpeg", "-hide_banner", "-loglevel", "warning",
-                "-nostdin", "-y", "-filter_complex_threads", "1",
+                "-nostdin", "-y", "-threads", "1",
+                "-i", str(current_path),
+                "-vf", "scale=1080:1920:flags=bilinear,setsar=1,format=yuv420p",
+                "-map", "0:v:0",
             ]
-            for segment_path in segment_paths:
-                command.extend(["-i", str(segment_path)])
-            # Apply captions only after transitions. This prevents outgoing and
-            # incoming captions from blending into each other during xfade.
-            caption_timeline = 0.0
-            for index, segment in enumerate(selected):
-                segment_duration = segment_durations[index]
-                caption_start = caption_timeline + (fade_duration if index > 0 else 0.0)
-                caption_end = caption_timeline + segment_duration - (
-                    fade_duration if index < len(selected) - 1 else 0.0
-                )
-                if caption_paths[index] and caption_end > caption_start:
-                    caption_path = str(caption_paths[index]).replace("\\", "\\\\").replace(":", "\\:")
-                    next_label = f"vc{index}"
-                    filters.append(
-                        f"[{previous_video}]drawtext=textfile='{caption_path}':"
-                        "fontcolor=white:fontsize=24:borderw=2:bordercolor=black:"
-                        "box=1:boxcolor=black@0.48:boxborderw=8:"
-                        "x=(w-text_w)/2:y=h*0.78:"
-                        f"enable='between(t,{caption_start:.3f},{caption_end:.3f})'"
-                        f"[{next_label}]"
-                    )
-                    previous_video = next_label
-                caption_timeline += segment_duration - (fade_duration if index < len(selected) - 1 else 0.0)
-
-            filters.append(
-                f"[{previous_video}]scale=1080:1920:flags=bilinear,"
-                "setsar=1,format=yuv420p[vout]"
-            )
-            command.extend(["-filter_complex", ";".join(filters), "-map", "[vout]"])
             if has_audio:
-                command.extend(["-map", f"[{previous_audio}]"])
-            command.extend([
+                final_command.extend(["-map", "0:a:0?"])
+            final_command.extend([
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
                 "-pix_fmt", "yuv420p", "-r", "30", "-threads", "1",
             ])
             if has_audio:
-                command.extend([
-                    "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
-                ])
-            command.extend(["-movflags", "+faststart", str(temporary_output)])
-            _run_ffmpeg(command, temporary_output)
-
+                final_command.extend(["-c:a", "copy"])
+            final_command.extend(["-movflags", "+faststart", str(temporary_output)])
+            _run_ffmpeg(final_command, temporary_output)
         actual_duration, output_has_audio = _probe_video(temporary_output)
         if has_audio and not output_has_audio:
             raise ValueError("The montage was created but its audio track is missing.")
@@ -452,7 +451,7 @@ def create_ai_edited_video(filename, segments):
             "duration_seconds": round(actual_duration, 2),
         }
     finally:
-        for path in [temporary_output, *segment_paths, *caption_paths]:
+        for path in [temporary_output, *segment_paths, *caption_paths, *locals().get("merge_paths", [])]:
             if path and path.exists():
                 try:
                     path.unlink()
