@@ -22,7 +22,7 @@ class ParseAIEditPlanTests(unittest.TestCase):
             {"start": 5, "end": 8, "caption": "Pole practice"},
             {"start": 9, "end": 12, "caption": "Pole practice pose"}
         ]}"""
-        result = _parse_edit_plan(plan, [2, 6, 10], 32)
+        result = _parse_edit_plan(plan, [2, 6, 10], 32, minimum_segments=2)
         self.assertEqual(result[0]["caption"], "Pole practice")
         self.assertEqual(result[1]["caption"], "")
         self.assertEqual(result[2]["caption"], "")
@@ -33,7 +33,7 @@ class ParseAIEditPlanTests(unittest.TestCase):
             {"start": 5, "end": 8, "caption": "Pole climb from behind"},
             {"start": 9, "end": 12, "caption": "Floor pose"}
         ]}"""
-        result = _parse_edit_plan(plan, [2, 6, 10], 32)
+        result = _parse_edit_plan(plan, [2, 6, 10], 32, minimum_segments=2)
         self.assertEqual(result[0]["caption"], "Back-facing pole climb")
         self.assertEqual(result[1]["caption"], "")
         self.assertEqual(result[2]["caption"], "Floor pose")
@@ -53,7 +53,7 @@ class ParseAIEditPlanTests(unittest.TestCase):
             {"start": 7, "end": 13, "caption": "Too long"},
             {"start": 17, "end": 20, "caption": "No sampled frame"}
         ]}"""
-        result = _parse_edit_plan(plan, [2, 8, 15], 32)
+        result = _parse_edit_plan(plan, [2, 8, 15], 32, minimum_segments=1)
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["caption"], "First")
 
@@ -130,7 +130,7 @@ class ParseAIEditPlanTests(unittest.TestCase):
             {"start": 5, "end": 8, "caption": "Climbing pole with grip"},
             {"start": 9, "end": 12, "caption": "Floor pose"}
         ]}"""
-        result = _parse_edit_plan(plan, [2, 6, 10], 32)
+        result = _parse_edit_plan(plan, [2, 6, 10], 32, minimum_segments=2)
         self.assertEqual(result[0]["caption"], "Strong pole climb hold")
         self.assertEqual(result[1]["caption"], "")
         self.assertEqual(result[2]["caption"], "Floor pose")
