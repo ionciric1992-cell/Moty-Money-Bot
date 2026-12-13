@@ -136,7 +136,7 @@ def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=Non
     if not isinstance(proposed, list):
         return []
 
-    minimum = 2.5 if duration >= 20 else 1.5
+    minimum = 3.0 if duration >= 20 else 1.5
     accepted = []
     caption_tokens = []
 
