@@ -274,5 +274,36 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(_parse_edit_plan("not json", [1], 10), [])
 
 
+    def test_short_source_two_moments_must_reach_sixty_percent_coverage(self):
+        short_plan = """{"segments": [
+            {"start": 0.5, "end": 3.9, "caption": "Opening look", "visual_signature": "standing full-body outfit"},
+            {"start": 8.45, "end": 11.85, "caption": "Final detail", "visual_signature": "close-up holding sunglasses"}
+        ]}"""
+        rejected = _validate_edit_plan(
+            short_plan, [1, 10], 12.35,
+            target_min_duration=12.35 * 0.60,
+            maximum_duration=12.35 * 0.70,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+        )
+        self.assertEqual(rejected["status"], "insufficient_duration")
+        self.assertEqual(rejected["diagnostics"]["selected_duration_seconds"], 6.8)
+
+        sufficient_plan = """{"segments": [
+            {"start": 0.5, "end": 4.21, "caption": "Opening look", "visual_signature": "standing full-body outfit"},
+            {"start": 8.14, "end": 11.85, "caption": "Final detail", "visual_signature": "close-up holding sunglasses"}
+        ]}"""
+        accepted = _validate_edit_plan(
+            sufficient_plan, [1, 10], 12.35,
+            target_min_duration=12.35 * 0.60,
+            maximum_duration=12.35 * 0.70,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+        )
+        self.assertEqual(accepted["status"], "ready")
+        self.assertAlmostEqual(accepted["diagnostics"]["selected_duration_seconds"], 7.42, places=2)
+
+
+
 if __name__ == "__main__":
     unittest.main()
