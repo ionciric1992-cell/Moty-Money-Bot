@@ -223,7 +223,7 @@ def _validate_edit_plan(
 
     proposed = payload.get("segments") if isinstance(payload, dict) else None
     if not isinstance(proposed, list):
-        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
+        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, minimum_segments, minimum_timeline_span)
 
     minimum = 3.0 if duration >= 20 else 1.5
     accepted = []
