@@ -124,6 +124,59 @@ def extract_frames(video_path, output_dir):
     return frames, duration
 
 
+def _parse_edit_plan(plan_text, sampled_times, duration):
+    """Validate AI-selected moments and remove repeated or near-identical captions."""
+    try:
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text.strip(), flags=re.I)
+        payload = json.loads(cleaned)
+    except (TypeError, json.JSONDecodeError):
+        return []
+
+    proposed = payload.get("segments", []) if isinstance(payload, dict) else []
+    if not isinstance(proposed, list):
+        return []
+
+    minimum = 2.5 if duration >= 20 else 1.5
+    accepted = []
+    caption_tokens = []
+
+    for item in proposed[:7]:
+        if not isinstance(item, dict):
+            continue
+        try:
+            start = float(item["start"])
+            end = float(item["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (0 <= start < end <= duration and minimum <= end - start <= 5.0):
+            continue
+        if not any(start <= stamp <= end for stamp in sampled_times):
+            continue
+        if accepted and start < accepted[-1]["end"]:
+            continue
+
+        caption = re.sub(r"[\r\n]+", " ", str(item.get("caption", ""))).strip()[:30]
+        normalized = re.sub(r"[^a-z0-9 ]+", "", caption.casefold())
+        tokens = set(normalized.split())
+        if tokens and any(
+            normalized == previous_text
+            or (tokens and previous_tokens and
+                len(tokens & previous_tokens) / len(tokens | previous_tokens) >= 0.65)
+            for previous_text, previous_tokens in caption_tokens
+        ):
+            caption = ""
+        elif caption:
+            caption_tokens.append((normalized, tokens))
+
+        accepted.append({
+            "start": round(start, 3),
+            "end": round(end, 3),
+            "caption": caption,
+        })
+
+    return accepted
+
+
 def analyze_video(filename):
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
 
@@ -223,29 +276,33 @@ def analyze_video(filename):
         # timestamps. Still frames cannot establish motion between samples,
         # so each selected interval stays close to a frame that was actually seen.
         sampled_times = [round(timestamp, 2) for _, timestamp in frames]
+        target_min = min(15.0, duration * 0.60)
+        target_max = min(25.0, duration * 0.80)
+        min_segment = 2.5 if duration >= 20 else 1.5
         plan_prompt = (
-            "Create a conservative short-form edit plan using ONLY the supplied "
-            "sampled timestamps and the visual report. Return valid JSON only "
-            "with this shape: {\"segments\":[{\"start\":number,"
-            "\"end\":number,\"caption\":string}]}. Choose 2 to 4 "
-            "strong, visually distinct moments if possible. Every segment must "
-            "contain at least one sampled timestamp inside it, must be 1.5 to "
-            "3.5 seconds long, and must stay within the source duration. Keep "
-            "segments in chronological order and do not overlap. Do not claim "
-            "unobserved actions. For each segment, write a natural, concise on-screen caption "
-            "based only on visible details nearest its midpoint. Write like a "
-            "human TikTok editor: a short, clear phrase of 2 to 5 words, not a "
-            "literal narration of the frame and not an awkward gerund phrase. "
-            "Use natural English and correct grammar. Do not invent dialogue, "
-            "emotions, relationships, events, or actions that a still frame "
-            "cannot prove. Mention objects or activities only when clearly "
-            "visible. Do not reuse or paraphrase captions across segments. "
-            "Avoid generic praise and filler such as 'amazing moment', "
-            "'great vibes', 'dynamic action', or 'strength and skill'. If no "
-            "natural accurate caption is possible, use an empty caption string. "
-            "Maximum 30 characters per caption. Prefer 2 or 3 distinct accurate "
-            "captions over repetitive ones. If evidence is insufficient, return "
-            "{\"segments\":[]} . "
+            "Create a conservative TikTok montage plan using ONLY the supplied "
+            "sampled timestamps and visual report. Return valid JSON only with "
+            "this shape: {\"segments\":[{\"start\":number,"
+            "\"end\":number,\"caption\":string}]}. For a source this long, "
+            f"aim for a combined montage duration of {target_min:.1f} to "
+            f"{target_max:.1f} seconds. Choose 4 to 7 strong, visually distinct "
+            "moments when the source is at least 20 seconds; otherwise choose "
+            "2 to 7 moments and use as much of the useful source as appropriate. "
+            f"Each segment must be {min_segment:.1f} to 5.0 seconds long, "
+            "contain at least one supplied sampled timestamp, and stay within "
+            "the source duration. Keep segments chronological, non-overlapping, "
+            "and visually distinct; do not select multiple timestamps from what "
+            "appears to be the same unchanged pose or scene. Do not invent "
+            "movement between still frames. "
+            "Write one natural, concise on-screen caption per distinct scene, "
+            "based only on visible details nearest its midpoint. Use natural "
+            "English and correct grammar; 2 to 5 words, maximum 30 characters. "
+            "Do not repeat, lightly reword, or paraphrase another caption. "
+            "Avoid literal frame narration, awkward gerunds, generic praise, "
+            "and unsupported dialogue, emotions, relationships, or actions. "
+            "If no accurate caption is possible, use an empty string. Prefer "
+            "fewer accurate captions over repetitive ones. If evidence is "
+            "insufficient, return {\"segments\":[]} . "
             f"Source duration: {duration:.2f} seconds. "
             f"Observed frame timestamps: {sampled_times}. Visual report: {report}"
         )
@@ -254,32 +311,7 @@ def analyze_video(filename):
             input=plan_prompt,
         )
         plan_text = (plan_response.output_text or "").strip()
-        edit_segments = []
-        try:
-            # Tolerate a fenced JSON response while rejecting malformed plans.
-            cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text, flags=re.I)
-            payload = json.loads(cleaned)
-            proposed = payload.get("segments", []) if isinstance(payload, dict) else []
-            if isinstance(proposed, list):
-                for item in proposed[:4]:
-                    if not isinstance(item, dict):
-                        continue
-                    start = float(item["start"])
-                    end = float(item["end"])
-                    caption = re.sub(r"[\r\n]+", " ", str(item.get("caption", ""))).strip()[:30]
-                    # Suppress exact duplicate captions while retaining valid footage.
-                    if caption and any(
-                        caption.casefold() == existing["caption"].casefold()
-                        for existing in edit_segments
-                    ):
-                        caption = ""
-                    anchor_ok = any(start <= stamp <= end for stamp in sampled_times)
-                    if (anchor_ok and start >= 0 and end <= duration and
-                            1.5 <= end - start <= 3.5 and
-                            (not edit_segments or start >= edit_segments[-1]["end"])):
-                        edit_segments.append({"start": round(start, 3), "end": round(end, 3), "caption": caption})
-        except (ValueError, TypeError, KeyError, json.JSONDecodeError):
-            edit_segments = []
+        edit_segments = _parse_edit_plan(plan_text, sampled_times, duration)
 
         return {
             "filename": filename,
