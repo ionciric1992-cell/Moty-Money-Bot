@@ -27,6 +27,17 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(result[1]["caption"], "")
         self.assertEqual(result[2]["caption"], "")
 
+    def test_suppresses_reworded_caption_with_same_visual_focus(self):
+        plan = """{"segments": [
+            {"start": 1, "end": 4, "caption": "Back-facing pole climb"},
+            {"start": 5, "end": 8, "caption": "Pole climb from behind"},
+            {"start": 9, "end": 12, "caption": "Floor pose"}
+        ]}"""
+        result = _parse_edit_plan(plan, [2, 6, 10], 32)
+        self.assertEqual(result[0]["caption"], "Back-facing pole climb")
+        self.assertEqual(result[1]["caption"], "")
+        self.assertEqual(result[2]["caption"], "Floor pose")
+
     def test_uses_shorter_segments_for_short_sources(self):
         plan = """{"segments": [
             {"start": 0.5, "end": 2.5, "caption": "First pose"},
