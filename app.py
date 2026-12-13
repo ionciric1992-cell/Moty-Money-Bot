@@ -686,14 +686,24 @@ def ai_edit_video_page():
                     "The proposed montage duration is outside the allowed range."
                 ),
             }
-            flash(
-                messages.get(
-                    status,
-                    "AI could not identify reliable moments for an automatic montage. "
-                    "Use Analyze with AI to review the report, or try another source video.",
-                ),
-                "error",
+            message = messages.get(
+                status,
+                "AI could not identify reliable moments for an automatic montage. "
+                "Use Analyze with AI to review the report, or try another source video.",
             )
+            diagnostics = analysis.get("edit_plan_diagnostics", {})
+            if diagnostics:
+                message += (
+                    f" Source: {diagnostics.get('source_duration_seconds', '?')} s; "
+                    f"selected: {diagnostics.get('selected_duration_seconds', '?')} s "
+                    f"({diagnostics.get('coverage_percent', '?')}%); "
+                    f"minimum: {diagnostics.get('required_duration_seconds', '?')} s; "
+                    f"moments: {diagnostics.get('accepted_moments', '?')}/"
+                    f"{diagnostics.get('required_moments', '?')}; "
+                    f"timeline span: {diagnostics.get('timeline_span_seconds', '?')} s "
+                    f"(required {diagnostics.get('required_timeline_span_seconds', '?')} s)."
+                )
+            flash(message, "error")
             return redirect("/video-studio")
 
         result = video_editor.create_ai_edited_video(filename, segments)

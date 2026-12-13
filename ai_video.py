@@ -184,6 +184,32 @@ def _visual_signatures_are_similar(first, second):
     return len(first_words & second_words) / len(first_words | second_words) >= 0.60
 
 
+def _edit_plan_result(status, segments, duration, target_min_duration=None,
+                       maximum_duration=None, minimum_segments=None,
+                       minimum_timeline_span=0.55):
+    """Return a stable failure status plus measurable selection diagnostics."""
+    selected = sum(item["end"] - item["start"] for item in segments)
+    midpoints = [(item["start"] + item["end"]) / 2 for item in segments]
+    timeline_span = midpoints[-1] - midpoints[0] if len(midpoints) > 1 else 0.0
+    required_segments = minimum_segments if minimum_segments is not None else (5 if duration >= 20 else 2)
+    required_duration = target_min_duration if target_min_duration is not None else 0.0
+    return {
+        "status": status,
+        "segments": segments if status == "ready" else [],
+        "diagnostics": {
+            "source_duration_seconds": round(duration, 2),
+            "selected_duration_seconds": round(selected, 2),
+            "coverage_percent": round(selected / duration * 100, 1) if duration > 0 else 0.0,
+            "required_duration_seconds": round(required_duration, 2),
+            "maximum_duration_seconds": round(maximum_duration, 2) if maximum_duration is not None else None,
+            "accepted_moments": len(segments),
+            "required_moments": required_segments,
+            "timeline_span_seconds": round(timeline_span, 2),
+            "required_timeline_span_seconds": round(duration * minimum_timeline_span, 2),
+        },
+    }
+
+
 def _validate_edit_plan(
     plan_text, sampled_times, duration, target_min_duration=None,
     maximum_duration=None, minimum_segments=None, minimum_timeline_span=0.55,
@@ -193,11 +219,11 @@ def _validate_edit_plan(
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text.strip(), flags=re.I)
         payload = json.loads(cleaned)
     except (AttributeError, TypeError, json.JSONDecodeError):
-        return {"status": "invalid_ai_response", "segments": []}
+        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, minimum_segments, minimum_timeline_span)
 
     proposed = payload.get("segments") if isinstance(payload, dict) else None
     if not isinstance(proposed, list):
-        return {"status": "invalid_ai_response", "segments": []}
+        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, minimum_segments, minimum_timeline_span)
 
     minimum = 3.0 if duration >= 20 else 1.5
     accepted = []
@@ -229,31 +255,31 @@ def _validate_edit_plan(
         signatures.append(signature)
 
     if not accepted:
-        return {"status": "invalid_ai_response", "segments": []}
+        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     required = minimum_segments if minimum_segments is not None else (5 if duration >= 20 else 2)
     if len(accepted) < required:
-        return {"status": "too_few_moments", "segments": []}
+        return _edit_plan_result("too_few_moments", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     # This visual-similarity gate is intentionally separate from duration and timeline checks.
     if duration < 20:
         for index, signature in enumerate(signatures):
             if any(_visual_signatures_are_similar(signature, prior) for prior in signatures[:index]):
-                return {"status": "repetitive_visual_moments", "segments": []}
+                return _edit_plan_result("repetitive_visual_moments", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     total = sum(x["end"] - x["start"] for x in accepted)
     if target_min_duration is not None and total + 1e-6 < target_min_duration:
-        return {"status": "insufficient_duration", "segments": []}
+        return _edit_plan_result("insufficient_duration", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
     if maximum_duration is not None and total > maximum_duration + 1e-6:
-        return {"status": "duration_out_of_range", "segments": []}
+        return _edit_plan_result("duration_out_of_range", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     midpoints = [(x["start"] + x["end"]) / 2 for x in accepted]
     if target_min_duration is not None and midpoints[-1] - midpoints[0] < duration * minimum_timeline_span:
-        return {"status": "insufficient_timeline_span", "segments": []}
+        return _edit_plan_result("insufficient_timeline_span", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     for item in accepted:
         item.pop("visual_signature", None)
-    return {"status": "ready", "segments": accepted}
+    return _edit_plan_result("ready", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
 
 def _parse_edit_plan(
@@ -478,4 +504,5 @@ def analyze_video(filename):
             "analysis": report,
             "edit_segments": edit_segments,
             "edit_plan_status": "ready" if edit_segments else plan_result["status"],
+            "edit_plan_diagnostics": plan_result.get("diagnostics", {}),
         }
