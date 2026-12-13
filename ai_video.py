@@ -14,7 +14,7 @@ UPLOAD_DIR = Path("/data/uploads")
 MODEL = os.getenv("OPENAI_VISION_MODEL", "gpt-4.1-mini")
 
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".webm"}
-MAX_FRAMES = 8
+MAX_FRAMES = 12
 MAX_VIDEO_SIZE = 200 * 1024 * 1024
 FFPROBE_TIMEOUT = 30
 FRAME_TIMEOUT = 45
@@ -124,7 +124,7 @@ def extract_frames(video_path, output_dir):
     return frames, duration
 
 
-def _parse_edit_plan(plan_text, sampled_times, duration):
+def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=None):
     """Validate AI-selected moments and remove repeated or near-identical captions."""
     try:
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text.strip(), flags=re.I)
@@ -136,7 +136,7 @@ def _parse_edit_plan(plan_text, sampled_times, duration):
     if not isinstance(proposed, list):
         return []
 
-    minimum = 2.5 if duration >= 20 else 1.5
+    minimum = 3.0 if duration >= 20 else 1.5
     accepted = []
     caption_tokens = []
 
@@ -173,6 +173,10 @@ def _parse_edit_plan(plan_text, sampled_times, duration):
             "end": round(end, 3),
             "caption": caption,
         })
+
+    total_duration = sum(item["end"] - item["start"] for item in accepted)
+    if target_min_duration is not None and total_duration + 1e-6 < target_min_duration:
+        return []
 
     return accepted
 
@@ -285,14 +289,18 @@ def analyze_video(filename):
             "this shape: {\"segments\":[{\"start\":number,"
             "\"end\":number,\"caption\":string}]}. For a source this long, "
             f"aim for a combined montage duration of {target_min:.1f} to "
-            f"{target_max:.1f} seconds. Choose 4 to 7 strong, visually distinct "
+            f"{target_max:.1f} seconds. Choose 5 to 7 strong, visually distinct "
             "moments when the source is at least 20 seconds; otherwise choose "
             "2 to 7 moments and use as much of the useful source as appropriate. "
-            f"Each segment must be {min_segment:.1f} to 5.0 seconds long, "
+            f"Each segment must be {max(min_segment, 3.0) if duration >= 20 else min_segment:.1f} "
+            "to 5.0 seconds long, "
             "contain at least one supplied sampled timestamp, and stay within "
             "the source duration. Keep segments chronological, non-overlapping, "
-            "and visually distinct; do not select multiple timestamps from what "
-            "appears to be the same unchanged pose or scene. Do not invent "
+            "and visually distinct; distribute selected moments across the full source "
+            "timeline rather than clustering near the beginning. Prefer changes "
+            "in body position, camera framing, or scene only when clearly "
+            "visible in the sampled frames. Do not select multiple timestamps "
+            "from what appears to be the same unchanged pose or scene. Do not invent "
             "movement between still frames. "
             "Write one natural, concise on-screen caption per distinct scene, "
             "based only on visible details nearest its midpoint. Use natural "
@@ -311,7 +319,33 @@ def analyze_video(filename):
             input=plan_prompt,
         )
         plan_text = (plan_response.output_text or "").strip()
-        edit_segments = _parse_edit_plan(plan_text, sampled_times, duration)
+        required_minimum = (target_min + 0.20 * 6) if duration >= 20 else None
+        edit_segments = _parse_edit_plan(
+            plan_text, sampled_times, duration, target_min_duration=required_minimum
+        )
+
+        # One constrained retry if the first plan is too short. Never pad the
+        # montage with invented or unreviewed source intervals.
+        if duration >= 20 and not edit_segments:
+            retry_prompt = (
+                "The previous plan did not meet the minimum montage length. "
+                "Return corrected JSON with 5 to 7 non-overlapping, chronological, "
+                "visually distinct segments. Each segment must be 3.0 to 5.0 "
+                "seconds and selected source duration MUST be at least "
+                f"{required_minimum:.1f} seconds (to allow for up to six short transitions) "
+                f"and no more than {target_max + 1.2:.1f} seconds. "
+                "Every segment must contain at least one actual sampled timestamp "
+                "and remain inside the source video. Do not repeat the same "
+                "unchanged pose or scene. Do not invent movement between still "
+                "frames. Use unique concise captions grounded in visible details, "
+                "or an empty caption if uncertain. Return JSON only.\n"
+                f"Observed timestamps: {sampled_times}. Visual report: {report}"
+            )
+            retry_response = client.responses.create(model=MODEL, input=retry_prompt)
+            retry_text = (retry_response.output_text or "").strip()
+            edit_segments = _parse_edit_plan(
+                retry_text, sampled_times, duration, target_min_duration=required_minimum
+            )
 
         return {
             "filename": filename,
