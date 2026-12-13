@@ -219,11 +219,11 @@ def _validate_edit_plan(
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text.strip(), flags=re.I)
         payload = json.loads(cleaned)
     except (AttributeError, TypeError, json.JSONDecodeError):
-        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, minimum_segments if status == "invalid_ai_response" else required, minimum_timeline_span)
+        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     proposed = payload.get("segments") if isinstance(payload, dict) else None
     if not isinstance(proposed, list):
-        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, minimum_segments if status == "invalid_ai_response" else required, minimum_timeline_span)
+        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     minimum = 3.0 if duration >= 20 else 1.5
     accepted = []
@@ -255,31 +255,31 @@ def _validate_edit_plan(
         signatures.append(signature)
 
     if not accepted:
-        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, minimum_segments if status == "invalid_ai_response" else required, minimum_timeline_span)
+        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     required = minimum_segments if minimum_segments is not None else (5 if duration >= 20 else 2)
     if len(accepted) < required:
-        return _edit_plan_result("too_few_moments", accepted, duration, target_min_duration, maximum_duration, minimum_segments if status == "invalid_ai_response" else required, minimum_timeline_span)
+        return _edit_plan_result("too_few_moments", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     # This visual-similarity gate is intentionally separate from duration and timeline checks.
     if duration < 20:
         for index, signature in enumerate(signatures):
             if any(_visual_signatures_are_similar(signature, prior) for prior in signatures[:index]):
-                return _edit_plan_result("repetitive_visual_moments", accepted, duration, target_min_duration, maximum_duration, minimum_segments if status == "invalid_ai_response" else required, minimum_timeline_span)
+                return _edit_plan_result("repetitive_visual_moments", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     total = sum(x["end"] - x["start"] for x in accepted)
     if target_min_duration is not None and total + 1e-6 < target_min_duration:
-        return _edit_plan_result("insufficient_duration", accepted, duration, target_min_duration, maximum_duration, minimum_segments if status == "invalid_ai_response" else required, minimum_timeline_span)
+        return _edit_plan_result("insufficient_duration", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
     if maximum_duration is not None and total > maximum_duration + 1e-6:
-        return _edit_plan_result("duration_out_of_range", accepted, duration, target_min_duration, maximum_duration, minimum_segments if status == "invalid_ai_response" else required, minimum_timeline_span)
+        return _edit_plan_result("duration_out_of_range", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     midpoints = [(x["start"] + x["end"]) / 2 for x in accepted]
     if target_min_duration is not None and midpoints[-1] - midpoints[0] < duration * minimum_timeline_span:
-        return _edit_plan_result("insufficient_timeline_span", accepted, duration, target_min_duration, maximum_duration, minimum_segments if status == "invalid_ai_response" else required, minimum_timeline_span)
+        return _edit_plan_result("insufficient_timeline_span", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     for item in accepted:
         item.pop("visual_signature", None)
-    return _edit_plan_result("ready", accepted, duration, target_min_duration, maximum_duration, minimum_segments if status == "invalid_ai_response" else required, minimum_timeline_span)
+    return _edit_plan_result("ready", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
 
 def _parse_edit_plan(
