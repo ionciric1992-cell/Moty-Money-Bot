@@ -338,9 +338,11 @@ def _expand_short_source_segments(plan_text, sampled_times, duration,
         if upper_bound - lower_bound + 1e-6 < required_each:
             return None
 
+        existing_length = item["end"] - item["start"]
+        desired_length = max(existing_length, required_each)
         midpoint = (item["start"] + item["end"]) / 2.0
-        start = midpoint - required_each / 2.0
-        end = start + required_each
+        start = midpoint - desired_length / 2.0
+        end = start + desired_length
         if start < lower_bound:
             end += lower_bound - start
             start = lower_bound
