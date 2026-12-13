@@ -69,6 +69,20 @@ class ParseAIEditPlanTests(unittest.TestCase):
         )
         self.assertEqual(result, [])
 
+    def test_accepts_five_minimum_length_segments_at_exact_target_duration(self):
+        plan = """{"segments": [
+            {"start": 1, "end": 4, "caption": "First"},
+            {"start": 7, "end": 10, "caption": "Second"},
+            {"start": 13, "end": 16, "caption": "Third"},
+            {"start": 19, "end": 22, "caption": "Fourth"},
+            {"start": 25, "end": 28, "caption": "Fifth"}
+        ]}"""
+        result = _parse_edit_plan(
+            plan, [2, 8, 14, 20, 26], 32, target_min_duration=15.0
+        )
+        self.assertEqual(len(result), 5)
+        self.assertEqual(sum(x["end"] - x["start"] for x in result), 15.0)
+
     def test_accepts_long_source_plan_meeting_target_duration(self):
         plan = """{"segments": [
             {"start": 1, "end": 4, "caption": "First"},

@@ -380,7 +380,7 @@ def analyze_video(filename):
             input=plan_prompt,
         )
         plan_text = (plan_response.output_text or "").strip()
-        required_minimum = (target_min + 0.20 * 6) if duration >= 20 else None
+        required_minimum = target_min if duration >= 20 else None
         edit_segments = _parse_edit_plan(
             plan_text, sampled_times, duration, target_min_duration=required_minimum
         )
