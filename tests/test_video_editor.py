@@ -3,6 +3,18 @@ import unittest
 import video_editor
 
 
+class AIMontageMemoryFilterTests(unittest.TestCase):
+    def test_ai_montage_uses_half_resolution_working_frames(self):
+        video_filter = video_editor._ai_montage_work_filter()
+        self.assertIn("scale=540:960", video_filter)
+        self.assertIn("pad=540:960", video_filter)
+        self.assertNotIn("scale=1080:1920", video_filter)
+
+    def test_ai_montage_work_resolution_is_half_output_size(self):
+        self.assertEqual(video_editor.AI_MONTAGE_WORK_WIDTH * 2, video_editor.OUTPUT_WIDTH)
+        self.assertEqual(video_editor.AI_MONTAGE_WORK_HEIGHT * 2, video_editor.OUTPUT_HEIGHT)
+
+
 class ValidateAISegmentsTests(unittest.TestCase):
     def test_keeps_and_sanitizes_caption(self):
         segments, total = video_editor._validate_ai_segments(
