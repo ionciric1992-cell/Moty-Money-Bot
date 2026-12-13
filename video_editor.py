@@ -371,8 +371,7 @@ def create_ai_edited_video(filename, segments):
                     "[0:v]settb=AVTB[v0];[1:v]settb=AVTB[v1];"
                     f"[v0][v1]xfade=transition=fadeblack:"
                     f"duration={fade_duration:.3f}:offset={offset:.3f},"
-                    "scale=1080:1920:flags=bilinear,setsar=1,fps=30,"
-                    "format=yuv420p,settb=AVTB[vout]"
+                    "setsar=1,fps=30,format=yuv420p,settb=AVTB[vout]"
                 ]
                 if has_audio:
                     filters.append(
@@ -404,7 +403,24 @@ def create_ai_edited_video(filename, segments):
                 current_duration += segment_durations[index] - fade_duration
                 current_path = next_path
 
-            current_path.replace(temporary_output)
+            # Upscale only once after all low-resolution pairwise joins.
+            final_command = [
+                "ffmpeg", "-hide_banner", "-loglevel", "warning",
+                "-nostdin", "-y", "-threads", "1",
+                "-i", str(current_path),
+                "-vf", "scale=1080:1920:flags=bilinear,setsar=1,format=yuv420p",
+                "-map", "0:v:0",
+            ]
+            if has_audio:
+                final_command.extend(["-map", "0:a:0?"])
+            final_command.extend([
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                "-pix_fmt", "yuv420p", "-r", "30", "-threads", "1",
+            ])
+            if has_audio:
+                final_command.extend(["-c:a", "copy"])
+            final_command.extend(["-movflags", "+faststart", str(temporary_output)])
+            _run_ffmpeg(final_command, temporary_output)
         actual_duration, output_has_audio = _probe_video(temporary_output)
         if has_audio and not output_has_audio:
             raise ValueError("The montage was created but its audio track is missing.")
