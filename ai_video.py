@@ -449,6 +449,7 @@ def analyze_video(filename):
                     "1.5 to 5.0 seconds and contain an actual sampled timestamp. "
                 )
             retry_prompt += (
+                "For every short-source segment, include a distinct visual_signature grounded in a sampled frame. " +
                 "Do not repeat footage to reach the duration target. Do not select "
                 "the same unchanged pose or scene more than once. Do not invent "
                 "movement between still frames. Use different captions only when "
