@@ -114,7 +114,8 @@ class ValidateAISegmentsTests(unittest.TestCase):
                 video = next(stream for stream in streams if stream["codec_type"] == "video")
                 self.assertEqual((video["width"], video["height"]), (1080, 1920))
                 self.assertTrue(any(stream["codec_type"] == "audio" for stream in streams))
-                self.assertEqual(result["transition"], "crossfade")
+                self.assertEqual(result["transition"], "fadeblack")
+                self.assertLessEqual(result["transition_duration_seconds"], 0.20)
                 self.assertEqual(result["segments_used"], 2)
 
 
