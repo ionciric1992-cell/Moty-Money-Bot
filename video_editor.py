@@ -368,9 +368,11 @@ def create_ai_edited_video(filename, segments):
                 merge_paths.append(next_path)
                 offset = max(0.0, current_duration - fade_duration)
                 filters = [
-                    f"[0:v][1:v]xfade=transition=fadeblack:"
+                    "[0:v]settb=AVTB[v0];[1:v]settb=AVTB[v1];"
+                    f"[v0][v1]xfade=transition=fadeblack:"
                     f"duration={fade_duration:.3f}:offset={offset:.3f},"
-                    "scale=1080:1920:flags=bilinear,setsar=1,format=yuv420p[vout]"
+                    "scale=1080:1920:flags=bilinear,setsar=1,fps=30,"
+                    "format=yuv420p,settb=AVTB[vout]"
                 ]
                 if has_audio:
                     filters.append(
