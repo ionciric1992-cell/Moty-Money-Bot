@@ -125,12 +125,32 @@ def extract_frames(video_path, output_dir):
     return frames, duration
 
 
+def _caption_content_words(value):
+    """Normalize caption words so inflections do not disguise repeated ideas."""
+    stop_words = {
+        "a", "an", "and", "at", "by", "for", "from", "in", "near",
+        "of", "on", "the", "to", "with", "behind",
+    }
+    words = re.sub(r"[^a-z0-9 ]+", " ", str(value).casefold()).split()
+    normalized = []
+    for word in words:
+        if word in stop_words:
+            continue
+        # Small deterministic stemmer for common caption inflections.
+        if len(word) > 5 and word.endswith("ing"):
+            word = word[:-3]
+        elif len(word) > 4 and word.endswith("ed"):
+            word = word[:-2]
+        elif len(word) > 4 and word.endswith("s"):
+            word = word[:-1]
+        normalized.append(word)
+    return normalized
+
+
 def _captions_are_too_similar(first, second):
-    """Detect repeated caption wording even when punctuation or word order changes."""
-    stop_words = {"a", "an", "and", "at", "by", "for", "from", "in", "near", "of", "on", "the", "to", "with"}
-    normalize = lambda value: re.sub(r"[^a-z0-9 ]+", " ", value.casefold()).split()
-    first_words = [word for word in normalize(first) if word not in stop_words]
-    second_words = [word for word in normalize(second) if word not in stop_words]
+    """Detect repeated wording and captions that describe the same core action."""
+    first_words = _caption_content_words(first)
+    second_words = _caption_content_words(second)
     if not first_words or not second_words:
         return False
 
@@ -140,11 +160,19 @@ def _captions_are_too_similar(first, second):
         return True
 
     first_set, second_set = set(first_words), set(second_words)
-    overlap = len(first_set & second_set) / len(first_set | second_set)
+    shared = first_set & second_set
+    overlap = len(shared) / len(first_set | second_set)
     sequence_similarity = difflib.SequenceMatcher(
         None, first_text, second_text
     ).ratio()
-    return overlap >= 0.40 or sequence_similarity >= 0.72
+    # Two shared content words are enough to catch reworded action phrases
+    # such as "pole climb" / "climbing on the pole", without flagging a
+    # single shared topic word such as "pole".
+    return (
+        len(shared) >= 2
+        or overlap >= 0.40
+        or sequence_similarity >= 0.72
+    )
 
 
 def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=None):
@@ -195,8 +223,14 @@ def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=Non
         })
 
     total_duration = sum(item["end"] - item["start"] for item in accepted)
-    if target_min_duration is not None and total_duration + 1e-6 < target_min_duration:
-        return []
+    if target_min_duration is not None:
+        # Long-source montage plans must contain enough distinct selections
+        # and cover the source timeline instead of clustering in one section.
+        if total_duration + 1e-6 < target_min_duration or len(accepted) < 5:
+            return []
+        midpoints = [(item["start"] + item["end"]) / 2 for item in accepted]
+        if midpoints[-1] - midpoints[0] < duration * 0.55:
+            return []
 
     return accepted
 
@@ -317,7 +351,10 @@ def analyze_video(filename):
             "contain at least one supplied sampled timestamp, and stay within "
             "the source duration. Keep segments chronological, non-overlapping, "
             "and visually distinct; distribute selected moments across the full source "
-            "timeline rather than clustering near the beginning. Prefer changes "
+            "timeline rather than clustering near the beginning. The first and last "
+            "selected moment midpoints must span at least 55% of the source duration. "
+            "Use at least five different sampled time regions for a source of 20 seconds "
+            "or longer. Prefer changes "
             "in body position, camera framing, or scene only when clearly "
             "visible in the sampled frames. Do not select multiple timestamps "
             "from what appears to be the same unchanged pose or scene. Do not invent "
@@ -354,7 +391,8 @@ def analyze_video(filename):
             retry_prompt = (
                 "The previous plan did not meet the minimum montage length. "
                 "Return corrected JSON with 5 to 7 non-overlapping, chronological, "
-                "visually distinct segments. Each segment must be 3.0 to 5.0 "
+                "visually distinct segments spread across at least 55% of the source "
+                "timeline. Each segment must be 3.0 to 5.0 "
                 "seconds and selected source duration MUST be at least "
                 f"{required_minimum:.1f} seconds (to allow for up to six short transitions) "
                 f"and no more than {target_max + 1.2:.1f} seconds. "
