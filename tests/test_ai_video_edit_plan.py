@@ -1,6 +1,6 @@
 import unittest
 
-from ai_video import _parse_edit_plan, _validate_edit_plan
+from ai_video import _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan
 
 
 class ParseAIEditPlanTests(unittest.TestCase):
@@ -302,6 +302,39 @@ class ParseAIEditPlanTests(unittest.TestCase):
         )
         self.assertEqual(accepted["status"], "ready")
         self.assertAlmostEqual(accepted["diagnostics"]["selected_duration_seconds"], 7.42, places=2)
+
+
+    def test_expands_two_short_moments_using_adjacent_source_without_overlap(self):
+        short_plan = """{"segments": [
+            {"start": 0.5, "end": 3.9, "caption": "Opening look", "visual_signature": "standing full-body outfit"},
+            {"start": 8.45, "end": 11.85, "caption": "Final detail", "visual_signature": "close-up holding sunglasses"}
+        ]}"""
+        repaired = _expand_short_source_segments(
+            short_plan, [1, 10], 12.35, 12.35 * 0.60, 12.35 * 0.70
+        )
+        self.assertIsNotNone(repaired)
+        result = _validate_edit_plan(
+            repaired, [1, 10], 12.35,
+            target_min_duration=12.35 * 0.60,
+            maximum_duration=12.35 * 0.70,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertAlmostEqual(result["diagnostics"]["selected_duration_seconds"], 7.41, places=2)
+        self.assertLessEqual(result["segments"][0]["end"], result["segments"][1]["start"])
+        self.assertTrue(all(item["start"] >= 0 and item["end"] <= 12.35 for item in result["segments"]))
+
+    def test_does_not_expand_when_two_moments_are_visually_repetitive(self):
+        short_plan = """{"segments": [
+            {"start": 0.5, "end": 3.9, "caption": "Opening look", "visual_signature": "person seated in black outfit"},
+            {"start": 8.45, "end": 11.85, "caption": "Final look", "visual_signature": "person seated in black outfit"}
+        ]}"""
+        repaired = _expand_short_source_segments(
+            short_plan, [1, 10], 12.35, 12.35 * 0.60, 12.35 * 0.70
+        )
+        self.assertIsNone(repaired)
+
 
 
 
