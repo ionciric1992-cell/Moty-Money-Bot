@@ -135,6 +135,48 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(result[1]["caption"], "")
         self.assertEqual(result[2]["caption"], "Floor pose")
 
+
+    def test_requires_sixty_percent_coverage_for_short_source(self):
+        plan = """{"segments": [
+            {"start": 0.5, "end": 3.5, "caption": "Opening outfit"},
+            {"start": 4.5, "end": 7.5, "caption": "Seated pose"},
+            {"start": 9.0, "end": 11.0, "caption": "Sunglasses detail"}
+        ]}"""
+        result = _parse_edit_plan(
+            plan, [1, 5, 10], 12.3,
+            target_min_duration=12.3 * 0.60,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+        )
+        self.assertEqual(len(result), 3)
+        self.assertGreaterEqual(sum(x["end"] - x["start"] for x in result), 12.3 * 0.60)
+
+    def test_rejects_short_source_plan_below_sixty_percent(self):
+        plan = """{"segments": [
+            {"start": 0.5, "end": 2.5, "caption": "Opening look"},
+            {"start": 4.5, "end": 6.5, "caption": "Seated pose"}
+        ]}"""
+        result = _parse_edit_plan(
+            plan, [1, 5], 12.3,
+            target_min_duration=12.3 * 0.60,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+        )
+        self.assertEqual(result, [])
+
+    def test_accepts_two_distinct_short_source_segments_when_coverage_is_met(self):
+        plan = """{"segments": [
+            {"start": 0.5, "end": 4.5, "caption": "Opening outfit"},
+            {"start": 7.5, "end": 11.5, "caption": "Final close-up"}
+        ]}"""
+        result = _parse_edit_plan(
+            plan, [1, 8], 12.3,
+            target_min_duration=12.3 * 0.60,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+        )
+        self.assertEqual(len(result), 2)
+
     def test_malformed_json_returns_empty_plan(self):
         self.assertEqual(_parse_edit_plan("not json", [1], 10), [])
 

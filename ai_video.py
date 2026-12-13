@@ -175,7 +175,7 @@ def _captions_are_too_similar(first, second):
     )
 
 
-def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=None):
+def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=None, maximum_duration=None, minimum_segments=None, minimum_timeline_span=0.55):
     """Validate AI-selected moments and remove repeated or near-identical captions."""
     try:
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text.strip(), flags=re.I)
@@ -226,10 +226,13 @@ def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=Non
     if target_min_duration is not None:
         # Long-source montage plans must contain enough distinct selections
         # and cover the source timeline instead of clustering in one section.
-        if total_duration + 1e-6 < target_min_duration or len(accepted) < 5:
+        required_segments = minimum_segments if minimum_segments is not None else 5
+        if total_duration + 1e-6 < target_min_duration or len(accepted) < required_segments:
+            return []
+        if maximum_duration is not None and total_duration > maximum_duration + 1e-6:
             return []
         midpoints = [(item["start"] + item["end"]) / 2 for item in accepted]
-        if midpoints[-1] - midpoints[0] < duration * 0.55:
+        if midpoints[-1] - midpoints[0] < duration * minimum_timeline_span:
             return []
 
     return accepted
@@ -334,18 +337,21 @@ def analyze_video(filename):
         # timestamps. Still frames cannot establish motion between samples,
         # so each selected interval stays close to a frame that was actually seen.
         sampled_times = [round(timestamp, 2) for _, timestamp in frames]
-        target_min = min(15.0, duration * 0.60)
-        target_max = min(25.0, duration * 0.80)
+        target_min = min(15.0, duration * 0.60) if duration >= 20 else duration * 0.60
+        target_max = min(25.0, duration * 0.80) if duration >= 20 else duration * 0.70
         min_segment = 2.5 if duration >= 20 else 1.5
+        required_segments = 5 if duration >= 20 else 2
+        required_timeline_span = 0.55 if duration >= 20 else 0.35
         plan_prompt = (
             "Create a conservative TikTok montage plan using ONLY the supplied "
             "sampled timestamps and visual report. Return valid JSON only with "
             "this shape: {\"segments\":[{\"start\":number,"
             "\"end\":number,\"caption\":string}]}. For a source this long, "
-            f"aim for a combined montage duration of {target_min:.1f} to "
+            f"aim for a combined selected-source duration of {target_min:.1f} to "
             f"{target_max:.1f} seconds. Choose 5 to 7 strong, visually distinct "
             "moments when the source is at least 20 seconds; otherwise choose "
-            "2 to 7 moments and use as much of the useful source as appropriate. "
+            "at least 2 genuinely distinct moments and use 60 to 70 percent of "
+            "the useful source footage when the visual evidence supports it. "
             f"Each segment must be {max(min_segment, 3.0) if duration >= 20 else min_segment:.1f} "
             "to 5.0 seconds long, "
             "contain at least one supplied sampled timestamp, and stay within "
@@ -380,33 +386,55 @@ def analyze_video(filename):
             input=plan_prompt,
         )
         plan_text = (plan_response.output_text or "").strip()
-        required_minimum = target_min if duration >= 20 else None
+        required_minimum = target_min
         edit_segments = _parse_edit_plan(
-            plan_text, sampled_times, duration, target_min_duration=required_minimum
+            plan_text, sampled_times, duration,
+            target_min_duration=required_minimum,
+            maximum_duration=target_max if duration < 20 else None,
+            minimum_segments=required_segments,
+            minimum_timeline_span=required_timeline_span,
         )
 
         # One constrained retry if the first plan is too short. Never pad the
         # montage with invented or unreviewed source intervals.
-        if duration >= 20 and not edit_segments:
-            retry_prompt = (
-                "The previous plan did not meet the minimum montage length. "
-                "Return corrected JSON with 5 to 7 non-overlapping, chronological, "
-                "visually distinct segments spread across at least 55% of the source "
-                "timeline. Each segment must be 3.0 to 5.0 "
-                "seconds and selected source duration MUST be at least "
-                f"{required_minimum:.1f} seconds (to allow for up to six short transitions) "
-                f"and no more than {target_max + 1.2:.1f} seconds. "
-                "Every segment must contain at least one actual sampled timestamp "
-                "and remain inside the source video. Do not repeat the same "
-                "unchanged pose or scene. Do not invent movement between still "
-                "frames. Use unique concise captions grounded in visible details, "
-                "or an empty caption if uncertain. Return JSON only.\n"
+        if not edit_segments:
+            if duration >= 20:
+                retry_prompt = (
+                    "The previous plan did not meet the minimum montage length. "
+                    "Return corrected JSON with at least five and at most seven "
+                    "non-overlapping, chronological, visually distinct segments "
+                    "spread across at least 55% of the source timeline. Each segment "
+                    "must be 3.0 to 5.0 seconds and selected source duration MUST be "
+                    f"at least {required_minimum:.1f} seconds and no more than "
+                    f"{target_max + 1.2:.1f} seconds. "
+                )
+            else:
+                retry_prompt = (
+                    "The previous plan did not use enough distinct useful footage. "
+                    "Return corrected JSON with at least two and at most seven "
+                    "non-overlapping, chronological, genuinely different moments. "
+                    "Selected source duration MUST be between "
+                    f"{required_minimum:.1f} and {target_max:.1f} seconds, covering "
+                    "at least 35% of the source timeline. Each segment must be "
+                    "1.5 to 5.0 seconds and contain an actual sampled timestamp. "
+                )
+            retry_prompt += (
+                "Do not repeat footage to reach the duration target. Do not select "
+                "the same unchanged pose or scene more than once. Do not invent "
+                "movement between still frames. Use different captions only when "
+                "the visual subject/action really differs; otherwise leave the "
+                "caption empty. If the target cannot be met with genuinely distinct "
+                "visible moments, return {\"segments\":[]} . Return JSON only.\\n"
                 f"Observed timestamps: {sampled_times}. Visual report: {report}"
             )
             retry_response = client.responses.create(model=MODEL, input=retry_prompt)
             retry_text = (retry_response.output_text or "").strip()
             edit_segments = _parse_edit_plan(
-                retry_text, sampled_times, duration, target_min_duration=required_minimum
+                retry_text, sampled_times, duration,
+                target_min_duration=required_minimum,
+                maximum_duration=target_max if duration < 20 else None,
+                minimum_segments=required_segments,
+                minimum_timeline_span=required_timeline_span,
             )
 
         return {
