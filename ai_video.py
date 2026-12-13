@@ -144,7 +144,7 @@ def _captions_are_too_similar(first, second):
     sequence_similarity = difflib.SequenceMatcher(
         None, first_text, second_text
     ).ratio()
-    return overlap >= 0.50 or sequence_similarity >= 0.72
+    return overlap >= 0.40 or sequence_similarity >= 0.72
 
 
 def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=None):
@@ -325,7 +325,11 @@ def analyze_video(filename):
             "Write one natural, concise on-screen caption per distinct scene, "
             "based only on visible details nearest its midpoint. Use natural "
             "English and correct grammar; 2 to 5 words, maximum 30 characters. "
-            "Do not repeat, lightly reword, or paraphrase another caption. "
+            "Give every caption a different semantic focus: do not reuse "
+            "the same action, pose, body-position, or scene concept with "
+            "different wording. Do not repeat, lightly reword, or paraphrase "
+            "another caption. If two selected moments look similar, use an "
+            "empty caption for the later one rather than renaming the same idea. "
             "Avoid literal frame narration, awkward gerunds, generic praise, "
             "and unsupported dialogue, emotions, relationships, or actions. "
             "If no accurate caption is possible, use an empty string. Prefer "
