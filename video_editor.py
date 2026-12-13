@@ -17,6 +17,8 @@ MAX_AI_SEGMENTS = 7
 MAX_AI_EDIT_DURATION = 90.0
 MAX_AI_SEGMENT_DURATION = 45.0
 MIN_SEGMENT_DURATION = 0.5
+AI_MONTAGE_WORK_WIDTH = 540
+AI_MONTAGE_WORK_HEIGHT = 960
 
 logger = logging.getLogger(__name__)
 
@@ -241,6 +243,17 @@ def _validate_ai_segments(segments, source_duration):
     return validated, total_duration
 
 
+def _ai_montage_work_filter():
+    """Normalize montage clips at half resolution to reduce FFmpeg peak RAM."""
+    return (
+        f"scale={AI_MONTAGE_WORK_WIDTH}:{AI_MONTAGE_WORK_HEIGHT}:"
+        "force_original_aspect_ratio=decrease,"
+        f"pad={AI_MONTAGE_WORK_WIDTH}:{AI_MONTAGE_WORK_HEIGHT}:"
+        "(ow-iw)/2:(oh-ih)/2:color=black,"
+        "setsar=1,fps=30,format=yuv420p,settb=AVTB"
+    )
+
+
 def create_ai_edited_video(filename, segments):
     """Create a vertical montage from source intervals with smooth crossfades.
 
@@ -280,11 +293,7 @@ def create_ai_edited_video(filename, segments):
             if has_audio:
                 command.extend(["-map", "0:a:0?"])
 
-            video_filter = (
-                "scale=1080:1920:force_original_aspect_ratio=decrease,"
-                "pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black,"
-                "setsar=1,fps=30,format=yuv420p,settb=AVTB"
-            )
+            video_filter = _ai_montage_work_filter()
             caption = segment.get("caption", "")
             caption_paths.append(None)
             if caption:
@@ -325,10 +334,13 @@ def create_ai_edited_video(filename, segments):
             single_command.extend([
                 "-vf", (
                     f"drawtext=textfile='{str(caption_paths[0]).replace(chr(92), chr(92)*2).replace(':', chr(92)+':')}':"
-                    "fontcolor=white:fontsize=48:borderw=3:bordercolor=black:"
-                    "box=1:boxcolor=black@0.48:boxborderw=16:"
-                    "x=(w-text_w)/2:y=h*0.78"
-                ) if caption_paths[0] else "null",
+                    "fontcolor=white:fontsize=24:borderw=2:bordercolor=black:"
+                    "box=1:boxcolor=black@0.48:boxborderw=8:"
+                    "x=(w-text_w)/2:y=h*0.78,"
+                    "scale=1080:1920:flags=bilinear,setsar=1,format=yuv420p"
+                ) if caption_paths[0] else (
+                    "scale=1080:1920:flags=bilinear,setsar=1,format=yuv420p"
+                ),
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
                 "-pix_fmt", "yuv420p", "-r", "30", "-threads", "1",
             ])
@@ -383,8 +395,8 @@ def create_ai_edited_video(filename, segments):
                     next_label = f"vc{index}"
                     filters.append(
                         f"[{previous_video}]drawtext=textfile='{caption_path}':"
-                        "fontcolor=white:fontsize=48:borderw=3:bordercolor=black:"
-                        "box=1:boxcolor=black@0.48:boxborderw=16:"
+                        "fontcolor=white:fontsize=24:borderw=2:bordercolor=black:"
+                        "box=1:boxcolor=black@0.48:boxborderw=8:"
                         "x=(w-text_w)/2:y=h*0.78:"
                         f"enable='between(t,{caption_start:.3f},{caption_end:.3f})'"
                         f"[{next_label}]"
@@ -392,7 +404,11 @@ def create_ai_edited_video(filename, segments):
                     previous_video = next_label
                 caption_timeline += segment_duration - (fade_duration if index < len(selected) - 1 else 0.0)
 
-            command.extend(["-filter_complex", ";".join(filters), "-map", f"[{previous_video}]"])
+            filters.append(
+                f"[{previous_video}]scale=1080:1920:flags=bilinear,"
+                "setsar=1,format=yuv420p[vout]"
+            )
+            command.extend(["-filter_complex", ";".join(filters), "-map", "[vout]"])
             if has_audio:
                 command.extend(["-map", f"[{previous_audio}]"])
             command.extend([
