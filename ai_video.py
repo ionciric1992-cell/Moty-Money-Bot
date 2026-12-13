@@ -1,6 +1,7 @@
 import os
 import re
 import base64
+import difflib
 import json
 import subprocess
 import tempfile
@@ -124,6 +125,28 @@ def extract_frames(video_path, output_dir):
     return frames, duration
 
 
+def _captions_are_too_similar(first, second):
+    """Detect repeated caption wording even when punctuation or word order changes."""
+    stop_words = {"a", "an", "and", "at", "by", "for", "from", "in", "near", "of", "on", "the", "to", "with"}
+    normalize = lambda value: re.sub(r"[^a-z0-9 ]+", " ", value.casefold()).split()
+    first_words = [word for word in normalize(first) if word not in stop_words]
+    second_words = [word for word in normalize(second) if word not in stop_words]
+    if not first_words or not second_words:
+        return False
+
+    first_text = " ".join(first_words)
+    second_text = " ".join(second_words)
+    if first_text == second_text:
+        return True
+
+    first_set, second_set = set(first_words), set(second_words)
+    overlap = len(first_set & second_set) / len(first_set | second_set)
+    sequence_similarity = difflib.SequenceMatcher(
+        None, first_text, second_text
+    ).ratio()
+    return overlap >= 0.40 or sequence_similarity >= 0.72
+
+
 def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=None):
     """Validate AI-selected moments and remove repeated or near-identical captions."""
     try:
@@ -138,7 +161,7 @@ def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=Non
 
     minimum = 3.0 if duration >= 20 else 1.5
     accepted = []
-    caption_tokens = []
+    accepted_captions = []
 
     for item in proposed[:7]:
         if not isinstance(item, dict):
@@ -156,17 +179,14 @@ def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=Non
             continue
 
         caption = re.sub(r"[\r\n]+", " ", str(item.get("caption", ""))).strip()[:30]
-        normalized = re.sub(r"[^a-z0-9 ]+", "", caption.casefold())
-        tokens = set(normalized.split())
-        if tokens and any(
-            normalized == previous_text
-            or (tokens and previous_tokens and
-                len(tokens & previous_tokens) / len(tokens | previous_tokens) >= 0.65)
-            for previous_text, previous_tokens in caption_tokens
+        if caption and any(
+            _captions_are_too_similar(caption, previous)
+            for previous in accepted_captions
         ):
+            # Keep the selected footage but suppress a repeated caption.
             caption = ""
         elif caption:
-            caption_tokens.append((normalized, tokens))
+            accepted_captions.append(caption)
 
         accepted.append({
             "start": round(start, 3),
@@ -305,7 +325,11 @@ def analyze_video(filename):
             "Write one natural, concise on-screen caption per distinct scene, "
             "based only on visible details nearest its midpoint. Use natural "
             "English and correct grammar; 2 to 5 words, maximum 30 characters. "
-            "Do not repeat, lightly reword, or paraphrase another caption. "
+            "Give every caption a different semantic focus: do not reuse "
+            "the same action, pose, body-position, or scene concept with "
+            "different wording. Do not repeat, lightly reword, or paraphrase "
+            "another caption. If two selected moments look similar, use an "
+            "empty caption for the later one rather than renaming the same idea. "
             "Avoid literal frame narration, awkward gerunds, generic praise, "
             "and unsupported dialogue, emotions, relationships, or actions. "
             "If no accurate caption is possible, use an empty string. Prefer "
