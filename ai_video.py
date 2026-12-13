@@ -219,7 +219,7 @@ def _validate_edit_plan(
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text.strip(), flags=re.I)
         payload = json.loads(cleaned)
     except (AttributeError, TypeError, json.JSONDecodeError):
-        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
+        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, minimum_segments, minimum_timeline_span)
 
     proposed = payload.get("segments") if isinstance(payload, dict) else None
     if not isinstance(proposed, list):
