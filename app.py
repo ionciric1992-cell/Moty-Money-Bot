@@ -683,7 +683,7 @@ def ai_edit_video_page():
                     "The AI returned an invalid or incomplete edit plan. Please try again."
                 ),
                 "duration_out_of_range": (
-                    "The proposed montage duration is outside the allowed range."
+                    "The selected moments are too long for the allowed montage range."
                 ),
             }
             message = messages.get(
@@ -697,7 +697,8 @@ def ai_edit_video_page():
                     f" Source: {diagnostics.get('source_duration_seconds', '?')} s; "
                     f"selected: {diagnostics.get('selected_duration_seconds', '?')} s "
                     f"({diagnostics.get('coverage_percent', '?')}%); "
-                    f"minimum: {diagnostics.get('required_duration_seconds', '?')} s; "
+                    f"allowed duration: {diagnostics.get('required_duration_seconds', '?')}–"
+                    f"{diagnostics.get('maximum_duration_seconds', '?')} s; "
                     f"moments: {diagnostics.get('accepted_moments', '?')}/"
                     f"{diagnostics.get('required_moments', '?')}; "
                     f"timeline span: {diagnostics.get('timeline_span_seconds', '?')} s "
