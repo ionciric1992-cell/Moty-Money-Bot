@@ -319,7 +319,7 @@ def analyze_video(filename):
             input=plan_prompt,
         )
         plan_text = (plan_response.output_text or "").strip()
-        required_minimum = target_min if duration >= 20 else None
+        required_minimum = (target_min + 0.20 * 6) if duration >= 20 else None
         edit_segments = _parse_edit_plan(
             plan_text, sampled_times, duration, target_min_duration=required_minimum
         )
@@ -331,8 +331,9 @@ def analyze_video(filename):
                 "The previous plan did not meet the minimum montage length. "
                 "Return corrected JSON with 5 to 7 non-overlapping, chronological, "
                 "visually distinct segments. Each segment must be 3.0 to 5.0 "
-                "seconds and combined duration MUST be at least "
-                f"{target_min:.1f} seconds and no more than {target_max:.1f} seconds. "
+                "seconds and selected source duration MUST be at least "
+                f"{required_minimum:.1f} seconds (to allow for up to six short transitions) "
+                f"and no more than {target_max + 1.2:.1f} seconds. "
                 "Every segment must contain at least one actual sampled timestamp "
                 "and remain inside the source video. Do not repeat the same "
                 "unchanged pose or scene. Do not invent movement between still "
