@@ -663,9 +663,35 @@ def ai_edit_video_page():
         analysis = ai_video.analyze_video(filename)
         segments = analysis.get("edit_segments", [])
         if not segments:
+            status = analysis.get("edit_plan_status", "no_reliable_segments")
+            messages = {
+                "insufficient_duration": (
+                    "The selected moments do not cover enough of the source video. "
+                    "No footage was repeated to make the montage longer."
+                ),
+                "too_few_moments": (
+                    "The source does not contain enough distinct moments for a reliable montage."
+                ),
+                "repetitive_visual_moments": (
+                    "The selected moments look too similar. Try a source with more varied poses, "
+                    "actions, or camera angles."
+                ),
+                "insufficient_timeline_span": (
+                    "The selected moments are too close together on the source timeline."
+                ),
+                "invalid_ai_response": (
+                    "The AI returned an invalid or incomplete edit plan. Please try again."
+                ),
+                "duration_out_of_range": (
+                    "The proposed montage duration is outside the allowed range."
+                ),
+            }
             flash(
-                "AI could not identify reliable moments for an automatic montage. "
-                "Use Analyze with AI to review the report, or try another source video.",
+                messages.get(
+                    status,
+                    "AI could not identify reliable moments for an automatic montage. "
+                    "Use Analyze with AI to review the report, or try another source video.",
+                ),
                 "error",
             )
             return redirect("/video-studio")
