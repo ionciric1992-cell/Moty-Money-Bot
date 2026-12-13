@@ -424,7 +424,7 @@ def analyze_video(filename):
                 "movement between still frames. Use different captions only when "
                 "the visual subject/action really differs; otherwise leave the "
                 "caption empty. If the target cannot be met with genuinely distinct "
-                "visible moments, return {"segments":[]} . Return JSON only.\\n"
+                "visible moments, return {\"segments\":[]} . Return JSON only.\\n"
                 f"Observed timestamps: {sampled_times}. Visual report: {report}"
             )
             retry_response = client.responses.create(model=MODEL, input=retry_prompt)
