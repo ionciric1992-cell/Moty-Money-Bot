@@ -179,6 +179,19 @@ class ParseAIEditPlanTests(unittest.TestCase):
 
 
 
+
+    def test_empty_segment_list_returns_diagnostics_without_unbound_required(self):
+        result = _validate_edit_plan(
+            '{"segments": []}', [1, 5], 12.3,
+            target_min_duration=12.3 * 0.60,
+            maximum_duration=12.3 * 0.70,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+        )
+        self.assertEqual(result["status"], "invalid_ai_response")
+        self.assertEqual(result["diagnostics"]["required_moments"], 2)
+        self.assertEqual(result["diagnostics"]["accepted_moments"], 0)
+
     def test_reports_numeric_diagnostics_for_12_3_second_source(self):
         plan = """{"segments": [
             {"start": 0.5, "end": 2.5, "caption": "Opening", "visual_signature": "standing full body pose"},
