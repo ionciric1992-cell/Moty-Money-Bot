@@ -175,7 +175,7 @@ def _captions_are_too_similar(first, second):
     )
 
 
-def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=None, maximum_duration=None, minimum_segments=None, minimum_timeline_span=0.0):
+def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=None, maximum_duration=None, minimum_segments=None, minimum_timeline_span=0.55):
     """Validate AI-selected moments and remove repeated or near-identical captions."""
     try:
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text.strip(), flags=re.I)
