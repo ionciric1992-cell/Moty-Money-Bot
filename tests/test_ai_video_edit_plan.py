@@ -84,6 +84,43 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(len(result), 6)
         self.assertEqual(sum(x["end"] - x["start"] for x in result), 18.0)
 
+    def test_rejects_long_source_segments_clustered_in_one_part_of_timeline(self):
+        plan = """{"segments": [
+            {"start": 1, "end": 4, "caption": "First moment"},
+            {"start": 5, "end": 8, "caption": "Second moment"},
+            {"start": 9, "end": 12, "caption": "Third moment"},
+            {"start": 13, "end": 16, "caption": "Fourth moment"},
+            {"start": 17, "end": 20, "caption": "Fifth moment"},
+            {"start": 21, "end": 24, "caption": "Sixth moment"}
+        ]}"""
+        result = _parse_edit_plan(
+            plan, [2, 6, 10, 14, 18, 22], 60, target_min_duration=16.2
+        )
+        self.assertEqual(result, [])
+
+    def test_requires_five_segments_for_long_source(self):
+        plan = """{"segments": [
+            {"start": 1, "end": 4, "caption": "First"},
+            {"start": 12, "end": 15, "caption": "Second"},
+            {"start": 23, "end": 26, "caption": "Third"},
+            {"start": 35, "end": 38, "caption": "Fourth"}
+        ]}"""
+        result = _parse_edit_plan(
+            plan, [2, 13, 24, 36], 50, target_min_duration=12.0
+        )
+        self.assertEqual(result, [])
+
+    def test_suppresses_caption_with_same_core_action_after_rewording(self):
+        plan = """{"segments": [
+            {"start": 1, "end": 4, "caption": "Strong pole climb hold"},
+            {"start": 5, "end": 8, "caption": "Climbing pole with grip"},
+            {"start": 9, "end": 12, "caption": "Floor pose"}
+        ]}"""
+        result = _parse_edit_plan(plan, [2, 6, 10], 32)
+        self.assertEqual(result[0]["caption"], "Strong pole climb hold")
+        self.assertEqual(result[1]["caption"], "")
+        self.assertEqual(result[2]["caption"], "Floor pose")
+
     def test_malformed_json_returns_empty_plan(self):
         self.assertEqual(_parse_edit_plan("not json", [1], 10), [])
 
