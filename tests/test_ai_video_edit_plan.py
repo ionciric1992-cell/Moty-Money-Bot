@@ -40,8 +40,8 @@ class ParseAIEditPlanTests(unittest.TestCase):
 
     def test_uses_shorter_segments_for_short_sources(self):
         plan = """{"segments": [
-            {"start": 0.5, "end": 2.5, "caption": "First pose"},
-            {"start": 3, "end": 5, "caption": "Second pose"}
+            {"start": 0.5, "end": 2.5, "caption": "First pose", "visual_signature": "standing full-body pose"},
+            {"start": 3, "end": 5, "caption": "Second pose", "visual_signature": "close-up face and sunglasses"}
         ]}"""
         result = _parse_edit_plan(plan, [1, 4], 8.3)
         self.assertEqual(len(result), 2)
