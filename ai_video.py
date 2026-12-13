@@ -226,6 +226,7 @@ def _validate_edit_plan(
         return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, minimum_segments, minimum_timeline_span)
 
     minimum = 3.0 if duration >= 20 else 1.5
+    required = minimum_segments if minimum_segments is not None else (5 if duration >= 20 else 2)
     accepted = []
     signatures = []
     for item in proposed[:7]:
@@ -257,7 +258,6 @@ def _validate_edit_plan(
     if not accepted:
         return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
-    required = minimum_segments if minimum_segments is not None else (5 if duration >= 20 else 2)
     if len(accepted) < required:
         return _edit_plan_result("too_few_moments", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
