@@ -54,7 +54,7 @@ class ParseAIEditPlanTests(unittest.TestCase):
             {"start": 13, "end": 16, "caption": "Fourth"}
         ]}"""
         result = _parse_edit_plan(
-            plan, [2, 6, 10, 14], 32, target_min_duration=15.0
+            plan, [2, 6, 10, 14], 32, target_min_duration=16.2
         )
         self.assertEqual(result, [])
 
@@ -64,13 +64,14 @@ class ParseAIEditPlanTests(unittest.TestCase):
             {"start": 5, "end": 8, "caption": "Second"},
             {"start": 9, "end": 12, "caption": "Third"},
             {"start": 13, "end": 16, "caption": "Fourth"},
-            {"start": 17, "end": 20, "caption": "Fifth"}
+            {"start": 17, "end": 20, "caption": "Fifth"},
+            {"start": 21, "end": 24, "caption": "Sixth"}
         ]}"""
         result = _parse_edit_plan(
-            plan, [2, 6, 10, 14, 18], 32, target_min_duration=15.0
+            plan, [2, 6, 10, 14, 18, 22], 32, target_min_duration=16.2
         )
-        self.assertEqual(len(result), 5)
-        self.assertEqual(sum(x["end"] - x["start"] for x in result), 15.0)
+        self.assertEqual(len(result), 6)
+        self.assertEqual(sum(x["end"] - x["start"] for x in result), 18.0)
 
     def test_malformed_json_returns_empty_plan(self):
         self.assertEqual(_parse_edit_plan("not json", [1], 10), [])
