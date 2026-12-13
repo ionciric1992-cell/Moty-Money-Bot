@@ -175,7 +175,7 @@ def _captions_are_too_similar(first, second):
     )
 
 
-def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=None, minimum_segments=None, minimum_timeline_span=0.0):
+def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=None, maximum_duration=None, minimum_segments=None, minimum_timeline_span=0.0):
     """Validate AI-selected moments and remove repeated or near-identical captions."""
     try:
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text.strip(), flags=re.I)
@@ -228,6 +228,8 @@ def _parse_edit_plan(plan_text, sampled_times, duration, target_min_duration=Non
         # and cover the source timeline instead of clustering in one section.
         required_segments = minimum_segments if minimum_segments is not None else 5
         if total_duration + 1e-6 < target_min_duration or len(accepted) < required_segments:
+            return []
+        if maximum_duration is not None and total_duration > maximum_duration + 1e-6:
             return []
         midpoints = [(item["start"] + item["end"]) / 2 for item in accepted]
         if midpoints[-1] - midpoints[0] < duration * minimum_timeline_span:
@@ -388,6 +390,7 @@ def analyze_video(filename):
         edit_segments = _parse_edit_plan(
             plan_text, sampled_times, duration,
             target_min_duration=required_minimum,
+            maximum_duration=target_max if duration < 20 else None,
             minimum_segments=required_segments,
             minimum_timeline_span=required_timeline_span,
         )
@@ -421,7 +424,7 @@ def analyze_video(filename):
                 "movement between still frames. Use different captions only when "
                 "the visual subject/action really differs; otherwise leave the "
                 "caption empty. If the target cannot be met with genuinely distinct "
-                "visible moments, return {\\"segments\\":[]} . Return JSON only.\\n"
+                "visible moments, return {"segments":[]} . Return JSON only.\\n"
                 f"Observed timestamps: {sampled_times}. Visual report: {report}"
             )
             retry_response = client.responses.create(model=MODEL, input=retry_prompt)
@@ -429,6 +432,7 @@ def analyze_video(filename):
             edit_segments = _parse_edit_plan(
                 retry_text, sampled_times, duration,
                 target_min_duration=required_minimum,
+                maximum_duration=target_max if duration < 20 else None,
                 minimum_segments=required_segments,
                 minimum_timeline_span=required_timeline_span,
             )
