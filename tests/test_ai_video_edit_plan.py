@@ -209,6 +209,39 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(result["diagnostics"]["required_duration_seconds"], 7.38)
         self.assertEqual(result["diagnostics"]["accepted_moments"], 2)
 
+
+    def test_rejects_short_source_plan_above_seventy_percent(self):
+        plan = """{"segments": [
+            {"start": 0.5, "end": 5.0, "caption": "Opening pose", "visual_signature": "standing full body with arms raised"},
+            {"start": 7.0, "end": 11.5, "caption": "Final detail", "visual_signature": "close-up face with sunglasses"}
+        ]}"""
+        result = _validate_edit_plan(
+            plan, [1, 8], 12.3,
+            target_min_duration=12.3 * 0.60,
+            maximum_duration=12.3 * 0.70,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+        )
+        self.assertEqual(result["status"], "duration_out_of_range")
+        self.assertEqual(result["diagnostics"]["selected_duration_seconds"], 9.0)
+        self.assertEqual(result["diagnostics"]["maximum_duration_seconds"], 8.61)
+        self.assertEqual(result["diagnostics"]["coverage_percent"], 73.2)
+
+    def test_accepts_short_source_plan_at_seventy_percent_upper_boundary(self):
+        plan = """{"segments": [
+            {"start": 0.5, "end": 4.805, "caption": "Opening pose", "visual_signature": "standing full body with arms raised"},
+            {"start": 7.0, "end": 11.305, "caption": "Final detail", "visual_signature": "close-up face with sunglasses"}
+        ]}"""
+        result = _validate_edit_plan(
+            plan, [1, 8], 12.3,
+            target_min_duration=12.3 * 0.60,
+            maximum_duration=12.3 * 0.70,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertAlmostEqual(result["diagnostics"]["selected_duration_seconds"], 8.61, places=2)
+
     def test_reports_repeated_visual_moments_separately(self):
         plan = """{"segments": [
             {"start": 0.5, "end": 4.5, "caption": "Opening look", "visual_signature": "person seated wearing black outfit"},
