@@ -333,7 +333,6 @@ def create_ai_edited_video(filename, segments):
                 single_command.extend(["-map", "0:a:0?"])
             single_command.extend([
                 "-vf", (
-                    (
                     f"drawtext=textfile='{str(caption_paths[0]).replace(chr(92), chr(92)*2).replace(':', chr(92)+':')}':"
                     "fontcolor=white:fontsize=24:borderw=2:bordercolor=black:"
                     "box=1:boxcolor=black@0.48:boxborderw=8:"
