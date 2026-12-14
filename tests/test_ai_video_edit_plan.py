@@ -104,7 +104,7 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(captions[1], "A clear view")
         self.assertNotEqual(captions[0].casefold(), captions[1].casefold())
         self.assertTrue(all(captions))
-        self.assertEqual(client.responses.calls, 4)
+        self.assertEqual(client.responses.calls, 3)
 
     def test_caption_cleanup_removes_unfinished_trailing_connectors(self):
         self.assertEqual(
