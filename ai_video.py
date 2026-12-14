@@ -354,8 +354,8 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                 "and must not repeat or paraphrase them. If the visible evidence "
                 "does not support a distinct description, choose a neutral phrase "
                 "rather than inventing detail. Return the caption only, without "
-                "quotes, labels, or explanation.\\n"
-                f"Earlier captions to avoid: {json.dumps(previous_captions)}\\n"
+                "quotes, labels, or explanation.\n"
+                f"Earlier captions to avoid: {json.dumps(previous_captions)}\n"
                 f"Segment: {start:.2f} to {end:.2f} seconds."
             )
             for attempt in range(2):
@@ -378,7 +378,7 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                     break
 
                 prompt += (
-                    "\\nThe previous answer was empty or too similar to an earlier "
+                    "\nThe previous answer was empty or too similar to an earlier "
                     "caption. Try a genuinely different, evidence-based neutral "
                     "description. Do not reuse any earlier wording or idea."
                 )
