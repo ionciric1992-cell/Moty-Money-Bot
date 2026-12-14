@@ -854,7 +854,7 @@ def analyze_video(filename):
                 maximum_duration=target_max if duration < 20 else None,
                 minimum_segments=required_segments,
                 minimum_timeline_span=required_timeline_span,
-            require_visual_signatures=duration >= 20,
+                require_visual_signatures=duration >= 20,
             transition_duration=0.20 if duration < 20 else 0.0,
             )
             edit_segments = plan_result["segments"]
@@ -903,7 +903,7 @@ def analyze_video(filename):
                             maximum_duration=target_max,
                             minimum_segments=required_segments,
                             minimum_timeline_span=required_timeline_span,
-            require_visual_signatures=duration >= 20,
+                            require_visual_signatures=duration >= 20,
             transition_duration=0.20 if duration < 20 else 0.0,
                         )
                         if repaired_result["status"] == "ready":
@@ -928,7 +928,7 @@ def analyze_video(filename):
                         maximum_duration=target_max,
                         minimum_segments=required_segments,
                         minimum_timeline_span=required_timeline_span,
-            require_visual_signatures=duration >= 20,
+                        require_visual_signatures=duration >= 20,
             transition_duration=0.20 if duration < 20 else 0.0,
                     )
                     if repaired_result["status"] == "ready":
@@ -975,7 +975,6 @@ def analyze_video(filename):
                         maximum_duration=None,
                         minimum_segments=required_segments,
                         minimum_timeline_span=required_timeline_span,
-            require_visual_signatures=duration >= 20,
                         require_visual_signatures=duration >= 20,
                     )
                     if completed_result["status"] == "ready":
