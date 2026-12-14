@@ -314,7 +314,6 @@ def create_ai_edited_video(filename, segments):
                 caption_path = EDITED_DIR / f"{work_id}.caption{index}.txt"
                 caption_path.write_text(caption, encoding="utf-8")
                 caption_paths[-1] = caption_path
-                caption_file = str(caption_path).replace("\\\\", "\\\\\\\\").replace(":", "\\\\:")
                 video_filter += "," + _ai_montage_caption_filter(caption_path)
             command.extend([
                 "-vf", video_filter,
