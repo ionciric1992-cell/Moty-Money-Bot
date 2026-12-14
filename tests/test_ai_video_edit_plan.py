@@ -548,6 +548,68 @@ class ParseAIEditPlanTests(unittest.TestCase):
         ))
 
 
+    def test_completes_four_long_source_anchors_with_one_distinct_sampled_moment(self):
+        anchors = [
+            {"start": 0.5, "end": 3.5, "caption": "Opening stance", "visual_signature": "standing full body arms extended"},
+            {"start": 7.0, "end": 10.0, "caption": "Raised leg", "visual_signature": "one leg lifted beside pole"},
+            {"start": 14.0, "end": 17.0, "caption": "Side rotation", "visual_signature": "torso turned sideways gripping pole"},
+            {"start": 22.0, "end": 25.0, "caption": "Floor finish", "visual_signature": "seated on floor legs extended"},
+        ]
+        candidate = """{"segments": [
+            {"start": 28.0, "end": 31.0, "caption": "Final smile",
+             "visual_signature": "close view smiling toward camera"}
+        ]}"""
+        combined = _combine_long_source_moment_completion(
+            anchors, candidate, [1, 8, 15, 23, 29], 32.4
+        )
+        self.assertIsNotNone(combined)
+        result = _validate_edit_plan(
+            combined, [1, 8, 15, 23, 29], 32.4,
+            target_min_duration=15.0,
+            minimum_segments=5,
+            minimum_timeline_span=0.55,
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(len(result["segments"]), 5)
+
+    def test_long_source_completion_rejects_repeated_or_unanchored_moment(self):
+        anchors = [
+            {"start": 0.5, "end": 3.5, "caption": "Opening", "visual_signature": "standing full body arms extended"},
+            {"start": 7.0, "end": 10.0, "caption": "Raised leg", "visual_signature": "one leg lifted beside pole"},
+            {"start": 14.0, "end": 17.0, "caption": "Side turn", "visual_signature": "torso turned sideways gripping pole"},
+            {"start": 22.0, "end": 25.0, "caption": "Floor pose", "visual_signature": "seated on floor legs extended"},
+        ]
+        repeated = """{"segments": [
+            {"start": 28.0, "end": 31.0, "caption": "Another stance",
+             "visual_signature": "standing full body arms extended"}
+        ]}"""
+        unanchored = """{"segments": [
+            {"start": 27.0, "end": 30.0, "caption": "New pose",
+             "visual_signature": "close view smiling toward camera"}
+        ]}"""
+        self.assertIsNone(_combine_long_source_moment_completion(
+            anchors, repeated, [1, 8, 15, 23, 29], 32.4
+        ))
+        self.assertIsNone(_combine_long_source_moment_completion(
+            anchors, unanchored, [1, 8, 15, 23, 29], 32.4
+        ))
+
+    def test_long_source_completion_rejects_overlapping_moment(self):
+        anchors = [
+            {"start": 0.5, "end": 3.5, "caption": "Opening", "visual_signature": "standing full body arms extended"},
+            {"start": 7.0, "end": 10.0, "caption": "Raised leg", "visual_signature": "one leg lifted beside pole"},
+            {"start": 14.0, "end": 17.0, "caption": "Side turn", "visual_signature": "torso turned sideways gripping pole"},
+            {"start": 22.0, "end": 25.0, "caption": "Floor pose", "visual_signature": "seated on floor legs extended"},
+        ]
+        overlapping = """{"segments": [
+            {"start": 24.0, "end": 27.0, "caption": "New view",
+             "visual_signature": "close view smiling toward camera"}
+        ]}"""
+        self.assertIsNone(_combine_long_source_moment_completion(
+            anchors, overlapping, [1, 8, 15, 23, 26], 32.4
+        ))
+
+
 
 if __name__ == "__main__":
     unittest.main()
