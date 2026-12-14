@@ -936,50 +936,66 @@ def analyze_video(filename):
                         edit_segments = repaired_result["segments"]
 
 
-            # Long sources require five distinct moments. If the full-plan retry
-            # still returns exactly four validated anchors, request only the
-            # missing fifth moment rather than discarding the four good choices.
+            # Long sources require five distinct moments. Complete any
+            # partial validated plan one moment at a time, including plans with
+            # only three accepted moments. Every candidate must pass the same
+            # sampled-frame, non-overlap, and visual-diversity checks.
             if (
                 not edit_segments
                 and duration >= 20
                 and plan_result["status"] == "too_few_moments"
-                and len(plan_result.get("validated_segments", [])) == required_segments - 1
+                and 1 <= len(plan_result.get("validated_segments", [])) < required_segments
             ):
-                anchors = plan_result["validated_segments"]
-                completion_prompt = (
-                    "Return JSON only with exactly ONE additional montage segment. "
-                    "It must be grounded in one supplied sampled timestamp outside all "
-                    "existing intervals and show a clearly different visible pose, "
-                    "body position, action, or framing. Do not repeat an existing moment, "
-                    "invent movement, or use an unsampled time. The segment must be "
-                    "3.0 to 5.0 seconds, non-overlapping, and include a concise "
-                    "visual_signature based on visible evidence. Caption may be empty. "
-                    "If no genuinely distinct moment is visible, return "
-                    '{"segments":[]} . '
-                    + SHOT_DIVERSITY_GUIDANCE
-                    + f"Existing validated moments: {json.dumps(anchors)}. "
-                    + f"Source duration: {duration:.2f}s. "
-                    + f"Sampled timestamps: {sampled_times}. Visual report: {report}"
-                )
-                completion_response = client.responses.create(
-                    model=MODEL, input=completion_prompt
-                )
-                completion_text = (completion_response.output_text or "").strip()
-                completed_plan = _combine_long_source_moment_completion(
-                    anchors, completion_text, sampled_times, duration
-                )
-                if completed_plan:
-                    completed_result = _validate_edit_plan(
-                        completed_plan, sampled_times, duration,
-                        target_min_duration=required_minimum,
-                        maximum_duration=None,
-                        minimum_segments=required_segments,
-                        minimum_timeline_span=required_timeline_span,
-                        require_visual_signatures=duration >= 20,
+                anchors = list(plan_result["validated_segments"])
+                while len(anchors) < required_segments:
+                    missing_count = required_segments - len(anchors)
+                    selected_duration = sum(
+                        item["end"] - item["start"] for item in anchors
                     )
-                    if completed_result["status"] == "ready":
-                        plan_result = completed_result
-                        edit_segments = completed_result["segments"]
+                    minimum_completion_length = min(
+                        5.0,
+                        max(3.0, (required_minimum - selected_duration) / missing_count),
+                    )
+                    completion_prompt = (
+                        "Return JSON only with exactly ONE additional montage segment. "
+                        "It must be grounded in one supplied sampled timestamp outside all "
+                        "existing intervals and show a clearly different visible pose, "
+                        "body position, action, or framing. Do not repeat an existing moment, "
+                        "invent movement, or use an unsampled time. The segment must be "
+                        f"{minimum_completion_length:.2f} to 5.0 seconds, non-overlapping, "
+                        "and include a concise visual_signature based on visible evidence. "
+                        "Caption may be empty. If no genuinely distinct moment is visible, "
+                        'return {"segments":[]} . '
+                        + SHOT_DIVERSITY_GUIDANCE
+                        + f"Existing validated moments: {json.dumps(anchors)}. "
+                        + f"Source duration: {duration:.2f}s. "
+                        + f"Sampled timestamps: {sampled_times}. Visual report: {report}"
+                    )
+                    completion_response = client.responses.create(
+                        model=MODEL, input=completion_prompt
+                    )
+                    completion_text = (completion_response.output_text or "").strip()
+                    completed_plan = _combine_long_source_moment_completion(
+                        anchors, completion_text, sampled_times, duration
+                    )
+                    if not completed_plan:
+                        break
+                    anchors = json.loads(completed_plan)["segments"]
+
+                # Revalidate the complete set as one plan. If completion stops
+                # early, retain accurate diagnostics but never render a partial
+                # long-source montage.
+                completed_plan = json.dumps({"segments": anchors})
+                completed_result = _validate_edit_plan(
+                    completed_plan, sampled_times, duration,
+                    target_min_duration=required_minimum,
+                    maximum_duration=None,
+                    minimum_segments=required_segments,
+                    minimum_timeline_span=required_timeline_span,
+                    require_visual_signatures=duration >= 20,
+                )
+                plan_result = completed_result
+                edit_segments = completed_result["segments"]
 
         return {
             "filename": filename,
