@@ -1,6 +1,8 @@
 import unittest
+import tempfile
+from pathlib import Path
 
-from ai_video import SHOT_DIVERSITY_GUIDANCE, _clean_montage_caption, _combine_long_source_moment_completion, _combine_short_source_anchor, _complete_long_source_moment_anchors, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar
+from ai_video import SHOT_DIVERSITY_GUIDANCE, _clean_montage_caption, _combine_long_source_moment_completion, _combine_short_source_anchor, _complete_long_source_moment_anchors, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar, _build_frame_grounded_input, FRAME_GROUNDING_GUIDANCE
 
 
 class ParseAIEditPlanTests(unittest.TestCase):
@@ -746,6 +748,26 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(attempts, 3)
         self.assertEqual(calls, [0, 1, 2])
         self.assertEqual(len(completed), 3)
+
+
+    def test_planning_prompt_requires_original_frame_evidence(self):
+        self.assertIn("inspect the attached original images yourself", FRAME_GROUNDING_GUIDANCE)
+        self.assertIn("whose timestamp lies inside that segment", FRAME_GROUNDING_GUIDANCE)
+        self.assertIn("Never invent or substitute a person", FRAME_GROUNDING_GUIDANCE)
+
+    def test_frame_grounded_input_attaches_exact_timestamp_and_original_image(self):
+        with tempfile.TemporaryDirectory() as directory:
+            frame_path = Path(directory) / "frame.jpg"
+            frame_path.write_bytes(b"verified-frame-bytes")
+            payload = _build_frame_grounded_input(
+                "Check this source frame.", [(frame_path, 12.345)]
+            )
+        self.assertEqual(len(payload), 1)
+        content = payload[0]["content"]
+        self.assertEqual(content[0]["text"], "Check this source frame.")
+        self.assertIn("12.35 seconds", content[1]["text"])
+        self.assertEqual(content[2]["type"], "input_image")
+        self.assertTrue(content[2]["image_url"].startswith("data:image/jpeg;base64,"))
 
 
 if __name__ == "__main__":
