@@ -15,7 +15,7 @@ UPLOAD_DIR = Path("/data/uploads")
 MODEL = os.getenv("OPENAI_VISION_MODEL", "gpt-4.1-mini")
 
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".webm"}
-MAX_FRAMES = 12
+MAX_FRAMES = 24
 MAX_VIDEO_SIZE = 200 * 1024 * 1024
 FFPROBE_TIMEOUT = 30
 FRAME_TIMEOUT = 45
@@ -175,13 +175,33 @@ def _captions_are_too_similar(first, second):
     )
 
 
+_VISUAL_GENERIC_WORDS = {
+    "person", "people", "woman", "man", "subject", "creator",
+    "outfit", "clothing", "wear", "wearing", "dress", "look",
+    "video", "frame", "shot", "scene", "background", "camera",
+    "visible", "appears", "shown", "image", "still",
+}
+
+
+def _visual_signature_content_words(value):
+    """Keep discriminative pose, framing, action, and object terms."""
+    return {
+        word for word in _caption_content_words(value)
+        if word not in _VISUAL_GENERIC_WORDS
+    }
+
+
 def _visual_signatures_are_similar(first, second):
-    """Compare AI-reported visual evidence independently from timing."""
-    first_words = set(_caption_content_words(first))
-    second_words = set(_caption_content_words(second))
+    """Conservatively reject moments whose distinctive visual evidence repeats."""
+    first_words = _visual_signature_content_words(first)
+    second_words = _visual_signature_content_words(second)
+    # If the model supplied no useful distinguishing evidence, do not treat
+    # the moments as safely diverse.
     if not first_words or not second_words:
         return True
-    return len(first_words & second_words) / len(first_words | second_words) >= 0.60
+    overlap = len(first_words & second_words) / len(first_words | second_words)
+    containment = len(first_words & second_words) / min(len(first_words), len(second_words))
+    return overlap >= 0.50 or containment >= 0.80
 
 
 def _edit_plan_result(status, segments, duration, target_min_duration=None,
@@ -556,13 +576,21 @@ def analyze_video(filename):
             "contain at least one supplied sampled timestamp, and stay within "
             "the source duration. Keep segments chronological, non-overlapping, "
             "and visually distinct; distribute selected moments across the full source "
-            "timeline rather than clustering near the beginning. The first and last "
+            "timeline rather than clustering near the beginning. Compare each proposed "
+            "moment with all sampled frames, not only its neighboring timestamp. A moment "
+            "is distinct only when sampled evidence shows a meaningful change in pose, "
+            "body position, camera framing, or setting. A different timestamp, lighting "
+            "variation, or clothing detail alone does not make a new moment. Prefer a "
+            "different shot scale or clearly different pose when the source supports it. "
+            "The first and last "
             "selected moment midpoints must span at least 55% of the source duration. "
             "Use at least five different sampled time regions for a source of 20 seconds "
             "or longer. Prefer changes "
             "in body position, camera framing, or scene only when clearly "
             "visible in the sampled frames. Do not select multiple timestamps "
-            "from what appears to be the same unchanged pose or scene. Do not invent "
+            "from what appears to be the same unchanged pose, shot framing, or scene. "
+            "A new timestamp alone is not visual diversity. Compare candidates against "
+            "all 24 sampled frames. Do not invent "
             "movement between still frames. "
             "Include a visual_signature for each segment: a concise description of visible pose, framing, or object detail at the sampled timestamp. "
             "Write one natural, concise on-screen caption per distinct scene, "
