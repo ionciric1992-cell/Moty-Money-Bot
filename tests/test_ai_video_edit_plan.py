@@ -1,9 +1,16 @@
 import unittest
 
-from ai_video import _combine_short_source_anchor, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar
+from ai_video import SHOT_DIVERSITY_GUIDANCE, _combine_short_source_anchor, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar
 
 
 class ParseAIEditPlanTests(unittest.TestCase):
+    def test_prompt_requires_shot_scale_pose_and_caption_diversity(self):
+        self.assertIn("camera framing/shot scale", SHOT_DIVERSITY_GUIDANCE)
+        self.assertIn("genuine mix of shot scales", SHOT_DIVERSITY_GUIDANCE)
+        self.assertIn("one fixed camera scale", SHOT_DIVERSITY_GUIDANCE)
+        self.assertIn("Do not reuse a caption", SHOT_DIVERSITY_GUIDANCE)
+        self.assertIn("leave a caption empty", SHOT_DIVERSITY_GUIDANCE)
+
     def test_keeps_more_segments_for_long_source(self):
         plan = """{"segments": [
             {"start": 1, "end": 4, "caption": "Warm-up pose"},

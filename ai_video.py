@@ -176,6 +176,21 @@ def _captions_are_too_similar(first, second):
     )
 
 
+SHOT_DIVERSITY_GUIDANCE = (
+    "SHOT-SCALE AND POSE DIVERSITY: inspect the full set of sampled frames before choosing moments. "
+    "For each visual_signature, explicitly describe the visible body position or pose AND the camera framing/shot scale "
+    "(wide or full-body, medium, close-up, or detail) whenever that information is visible. "
+    "For a montage with three or more moments, prioritize a genuine mix of shot scales when the source contains them; "
+    "do not select several moments with the same framing and nearly unchanged pose. "
+    "If the original video uses one fixed camera scale, do not invent reframing: choose the most different clearly visible "
+    "body positions or actions instead, and accept that shot-scale variety is unavailable. "
+    "Lighting changes, tiny crop shifts, clothing details, and timestamp differences alone never count as a distinct shot. "
+    "Compare every candidate against every other candidate and keep the strongest varied set, not merely the first acceptable timestamps. "
+    "CAPTION DIVERSITY: each caption must identify a different visible detail or action and belong only to its own segment. "
+    "Do not reuse a caption, its key phrase, or a generic slogan across segments; leave a caption empty when no distinct, "
+    "accurate wording is available. Never add captions to compensate for a visually repetitive selection. "
+)
+
 _VISUAL_GENERIC_WORDS = {
     "person", "people", "woman", "man", "subject", "creator",
     "outfit", "clothing", "wear", "wearing", "dress", "look",
@@ -622,8 +637,9 @@ def analyze_video(filename):
         )
         plan_prompt = (
             "Create a conservative TikTok montage plan using ONLY the supplied "
-            "sampled timestamps and visual report. Return valid JSON only with "
-            "this shape: {\"segments\":[{\"start\":number,"
+            "sampled timestamps and visual report. "
+            + SHOT_DIVERSITY_GUIDANCE
+            + "Return valid JSON only with this shape: {\"segments\":[{\"start\":number,"
             "\"end\":number,\"caption\":string,\"visual_signature\":string}]}. For a source this long, "
             f"aim for a FINAL rendered duration of {target_min:.1f} to "
             f"{target_max:.1f} seconds. The selected source intervals must include "
@@ -721,7 +737,8 @@ def analyze_video(filename):
                     "sampled timestamp. "
                 )
             retry_prompt += (
-                "For every short-source segment, include a distinct visual_signature grounded in a sampled frame. " +
+                SHOT_DIVERSITY_GUIDANCE
+                + "For every short-source segment, include a distinct visual_signature grounded in a sampled frame. " +
                 "Do not repeat footage to reach the duration target. Do not select "
                 "the same unchanged pose or scene more than once. Do not invent "
                 "movement between still frames. Use different captions only when "
@@ -757,7 +774,8 @@ def analyze_video(filename):
                     "Use only a supplied sampled timestamp that is outside the existing "
                     "selected interval and visually distinct from it. Do not repeat the "
                     "existing moment, invent motion, or choose an unsampled time. "
-                    "The new segment must be 1.5 to 5.0 seconds, chronological relative "
+                    + SHOT_DIVERSITY_GUIDANCE
+                    + "The new segment must be 1.5 to 5.0 seconds, chronological relative "
                     "to the existing segment, non-overlapping, and include a concise "
                     "visual_signature grounded in its sampled frame. Caption may be empty. "
                     "If no genuinely distinct moment is visible, return "
