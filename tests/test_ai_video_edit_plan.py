@@ -1,6 +1,6 @@
 import unittest
 
-from ai_video import SHOT_DIVERSITY_GUIDANCE, _combine_short_source_anchor, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar
+from ai_video import SHOT_DIVERSITY_GUIDANCE, _combine_long_source_moment_completion, _combine_short_source_anchor, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar
 
 
 class ParseAIEditPlanTests(unittest.TestCase):
