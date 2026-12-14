@@ -662,7 +662,7 @@ def analyze_video(filename):
                     "to the existing segment, non-overlapping, and include a concise "
                     "visual_signature grounded in its sampled frame. Caption may be empty. "
                     "If no genuinely distinct moment is visible, return "
-                    "{\\"segments\\":[]} . "
+                    '{"segments":[]} . '
                     f"Existing validated moment: {json.dumps(anchor)}. "
                     f"Source duration: {duration:.2f}s. Sampled timestamps: {sampled_times}. "
                     f"Visual report: {report}"
