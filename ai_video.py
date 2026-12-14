@@ -176,10 +176,11 @@ def _additional_frame_timestamps(sampled_times, duration, max_frames=12,
 
 
 def extract_additional_frames(video_path, output_dir, sampled_times, duration,
-                              max_frames=12):
+                              max_frames=12, excluded_intervals=None):
     """Extract supplemental original frames for analysis only; never render or alter video."""
     timestamps = _additional_frame_timestamps(
-        sampled_times, duration, max_frames=max_frames
+        sampled_times, duration, max_frames=max_frames,
+        excluded_intervals=excluded_intervals,
     )
     frames = []
     for index, timestamp in enumerate(timestamps):
