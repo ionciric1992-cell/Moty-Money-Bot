@@ -126,6 +126,25 @@ def extract_frames(video_path, output_dir):
     return frames, duration
 
 
+
+def _build_frame_grounded_input(prompt, frames):
+    """Attach original sampled frames and exact timestamps to a vision request."""
+    content = [{"type": "input_text", "text": prompt}]
+    for frame_path, timestamp in frames:
+        with open(frame_path, "rb") as image_file:
+            encoded = base64.b64encode(image_file.read()).decode("ascii")
+        content.append({
+            "type": "input_text",
+            "text": f"Actual source frame at {timestamp:.2f} seconds:",
+        })
+        content.append({
+            "type": "input_image",
+            "image_url": f"data:image/jpeg;base64,{encoded}",
+            "detail": "high",
+        })
+    return [{"role": "user", "content": content}]
+
+
 def _caption_content_words(value):
     """Normalize caption words so inflections do not disguise repeated ideas."""
     stop_words = {
@@ -186,6 +205,10 @@ def _captions_are_too_similar(first, second):
         or sequence_similarity >= 0.72
     )
 
+
+FRAME_GROUNDING_GUIDANCE = (
+    "FRAME-GROUNDED EVIDENCE: inspect the attached original images yourself; do not rely only on the written analysis. Every selected segment's visual_signature and caption must be supported by an attached source frame whose timestamp lies inside that segment. Do not infer movement between still frames. Never invent or substitute a person, appearance, clothing, pose, action, object, camera angle, or scene. If evidence is ambiguous, omit the detail or leave the caption empty. "
+)
 
 SHOT_DIVERSITY_GUIDANCE = (
     "SHOT-SCALE AND POSE DIVERSITY: inspect the full set of sampled frames before choosing moments. "
@@ -772,6 +795,7 @@ def analyze_video(filename):
         plan_prompt = (
             "Create a conservative TikTok montage plan using ONLY the supplied "
             "sampled timestamps and visual report. "
+            + FRAME_GROUNDING_GUIDANCE
             + SHOT_DIVERSITY_GUIDANCE
             + "Return valid JSON only with this shape: {\"segments\":[{\"start\":number,"
             "\"end\":number,\"caption\":string,\"visual_signature\":string}]}. For a source this long, "
@@ -828,7 +852,7 @@ def analyze_video(filename):
         )
         plan_response = client.responses.create(
             model=MODEL,
-            input=plan_prompt,
+            input=_build_frame_grounded_input(plan_prompt, frames),
         )
         plan_text = (plan_response.output_text or "").strip()
         required_minimum = target_min
@@ -882,7 +906,7 @@ def analyze_video(filename):
                 "visible moments, return {\"segments\":[]} . Return JSON only.\n"
                 f"Observed timestamps: {sampled_times}. Visual report: {report}"
             )
-            retry_response = client.responses.create(model=MODEL, input=retry_prompt)
+            retry_response = client.responses.create(model=MODEL, input=_build_frame_grounded_input(retry_prompt, frames))
             retry_text = (retry_response.output_text or "").strip()
             plan_result = _validate_edit_plan(
                 retry_text, sampled_times, duration,
@@ -921,7 +945,7 @@ def analyze_video(filename):
                     f"Visual report: {report}"
                 )
                 completion_response = client.responses.create(
-                    model=MODEL, input=completion_prompt
+                    model=MODEL, input=_build_frame_grounded_input(completion_prompt, frames)
                 )
                 completion_text = (completion_response.output_text or "").strip()
                 combined_plan = _combine_short_source_anchor(
@@ -1015,7 +1039,7 @@ def analyze_video(filename):
                         + f"Sampled timestamps: {sampled_times}. Visual report: {report}"
                     )
                     completion_response = client.responses.create(
-                        model=MODEL, input=completion_prompt
+                        model=MODEL, input=_build_frame_grounded_input(completion_prompt, frames)
                     )
                     return (completion_response.output_text or "").strip()
 
