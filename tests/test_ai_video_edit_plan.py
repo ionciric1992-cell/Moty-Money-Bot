@@ -1,9 +1,48 @@
 import unittest
 
-from ai_video import SHOT_DIVERSITY_GUIDANCE, _combine_long_source_moment_completion, _combine_short_source_anchor, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar
+from ai_video import SHOT_DIVERSITY_GUIDANCE, _clean_montage_caption, _combine_long_source_moment_completion, _combine_short_source_anchor, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar
 
 
 class ParseAIEditPlanTests(unittest.TestCase):
+    def test_caption_truncation_keeps_complete_words(self):
+        self.assertEqual(
+            _clean_montage_caption("Graceful balance with lifted leg", limit=25),
+            "Graceful balance with",
+        )
+
+    def test_long_source_filters_repetitive_and_unverified_visual_moments(self):
+        plan = """{"segments": [
+            {"start": 1, "end": 4, "caption": "Opening", "visual_signature": "standing at pole with arms raised"},
+            {"start": 7, "end": 10, "caption": "Another stance", "visual_signature": "standing at pole arms raised"},
+            {"start": 13, "end": 16, "caption": "Leg lift", "visual_signature": "one leg lifted high beside pole"},
+            {"start": 19, "end": 22, "caption": "Side turn", "visual_signature": "torso turned sideways gripping pole"},
+            {"start": 25, "end": 28, "caption": "Floor pose"}
+        ]}"""
+        result = _validate_edit_plan(
+            plan, [2, 8, 14, 20, 26], 32,
+            target_min_duration=15.0, minimum_segments=5,
+            minimum_timeline_span=0.55, require_visual_signatures=True,
+        )
+        self.assertEqual(result["status"], "too_few_moments")
+        self.assertEqual(result["diagnostics"]["accepted_moments"], 3)
+        self.assertEqual(len(result["validated_segments"]), 3)
+
+    def test_long_source_accepts_five_distinct_verified_visual_moments(self):
+        plan = """{"segments": [
+            {"start": 1, "end": 4, "caption": "Opening", "visual_signature": "standing full body arms extended"},
+            {"start": 7, "end": 10, "caption": "Leg lift", "visual_signature": "one leg lifted beside pole"},
+            {"start": 13, "end": 16, "caption": "Side turn", "visual_signature": "torso turned sideways gripping pole"},
+            {"start": 19, "end": 22, "caption": "Floor pose", "visual_signature": "seated on floor legs extended"},
+            {"start": 25, "end": 28, "caption": "Close detail", "visual_signature": "close up smiling face"}
+        ]}"""
+        result = _validate_edit_plan(
+            plan, [2, 8, 14, 20, 26], 32,
+            target_min_duration=15.0, minimum_segments=5,
+            minimum_timeline_span=0.55, require_visual_signatures=True,
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(len(result["segments"]), 5)
+
     def test_prompt_requires_shot_scale_pose_and_caption_diversity(self):
         self.assertIn("camera framing/shot scale", SHOT_DIVERSITY_GUIDANCE)
         self.assertIn("genuine mix of shot scales", SHOT_DIVERSITY_GUIDANCE)
