@@ -148,6 +148,17 @@ def _caption_content_words(value):
     return normalized
 
 
+def _clean_montage_caption(value, limit=30):
+    """Keep captions concise without cutting a word in half."""
+    caption = re.sub(r"[\r\n]+", " ", str(value or "")).strip()
+    if len(caption) <= limit:
+        return caption
+    shortened = caption[:limit + 1]
+    if " " in shortened:
+        shortened = shortened.rsplit(" ", 1)[0]
+    return shortened.strip() or caption[:limit]
+
+
 def _captions_are_too_similar(first, second):
     """Detect repeated wording and captions that describe the same core action."""
     first_words = _caption_content_words(first)
@@ -252,7 +263,7 @@ def _edit_plan_result(status, segments, duration, target_min_duration=None,
 def _validate_edit_plan(
     plan_text, sampled_times, duration, target_min_duration=None,
     maximum_duration=None, minimum_segments=None, minimum_timeline_span=0.55,
-    transition_duration=0.0,
+    transition_duration=0.0, require_visual_signatures=False,
 ):
     """Validate AI plan, accounting for overlap consumed by crossfades."""
     try:
@@ -284,9 +295,18 @@ def _validate_edit_plan(
             continue
 
         signature = re.sub(r"[\r\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
+        if require_visual_signatures and not signature:
+            continue
+        # Long-source plans must not spend one of their required slots on a
+        # pose/framing signature that duplicates an already accepted moment.
+        if duration >= 20 and signature and any(
+            _visual_signatures_are_similar(signature, prior)
+            for prior in signatures if prior
+        ):
+            continue
         if duration < 20 and not signature:
             continue
-        caption = re.sub(r"[\r\n]+", " ", str(item.get("caption", ""))).strip()[:30]
+        caption = _clean_montage_caption(item.get("caption", ""))
         if caption and any(_captions_are_too_similar(caption, x["caption"]) for x in accepted if x["caption"]):
             caption = ""
         accepted.append({
@@ -368,7 +388,7 @@ def _expand_short_source_segments(plan_text, sampled_times, duration,
         signature = re.sub(r"[\r\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
         if not signature:
             return None
-        caption = re.sub(r"[\r\n]+", " ", str(item.get("caption", ""))).strip()[:30]
+        caption = _clean_montage_caption(item.get("caption", ""))
         segments.append({
             "start": start, "end": end,
             "caption": caption, "visual_signature": signature,
@@ -498,12 +518,12 @@ def _combine_short_source_anchor(anchor, candidate_text, sampled_times, duration
     if start < anchor_end and anchor_start < end:
         return None
 
-    caption = re.sub(r"[\r\n]+", " ", str(item.get("caption", ""))).strip()[:30]
+    caption = _clean_montage_caption(item.get("caption", ""))
     combined = [
         {
             "start": round(anchor_start, 3),
             "end": round(anchor_end, 3),
-            "caption": str(anchor.get("caption", ""))[:30],
+            "caption": _clean_montage_caption(anchor.get("caption", "")),
             "visual_signature": anchor_signature,
         },
         {
@@ -951,6 +971,7 @@ def analyze_video(filename):
                         maximum_duration=None,
                         minimum_segments=required_segments,
                         minimum_timeline_span=required_timeline_span,
+                        require_visual_signatures=duration >= 20,
                     )
                     if completed_result["status"] == "ready":
                         plan_result = completed_result
