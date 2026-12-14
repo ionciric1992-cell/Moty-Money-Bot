@@ -127,40 +127,60 @@ def extract_frames(video_path, output_dir):
 
 
 
-def _additional_frame_timestamps(sampled_times, duration, max_frames=12):
-    """Choose extra real-frame timestamps midway between already sampled frames."""
+def _additional_frame_timestamps(sampled_times, duration, max_frames=12,
+                                excluded_intervals=None):
+    """Choose supplemental source timestamps from gaps not already used by anchors."""
+    if max_frames <= 0:
+        return []
     ordered = sorted({
         float(value) for value in sampled_times
         if 0.0 <= float(value) <= duration
     })
-    gaps = [
-        (left, right) for left, right in zip(ordered, ordered[1:])
-        if right - left >= 0.50
-    ]
-    candidates = [
-        round((left + right) / 2.0, 3)
-        for left, right in gaps
-    ]
-    candidates = [
-        stamp for stamp in candidates
-        if all(abs(stamp - existing) >= 0.25 for existing in ordered)
-    ]
+    excluded = sorted(
+        (max(0.0, float(start)), min(duration, float(end)))
+        for start, end in (excluded_intervals or [])
+        if float(start) < float(end)
+    )
+
+    def is_near_used_interval(stamp, margin=0.35):
+        return any(start - margin <= stamp <= end + margin for start, end in excluded)
+
+    # Midpoints provide genuinely new evidence between the original samples.
+    candidates = []
+    for left, right in zip(ordered, ordered[1:]):
+        if right - left < 0.50:
+            continue
+        stamp = round((left + right) / 2.0, 3)
+        if any(abs(stamp - existing) < 0.25 for existing in ordered):
+            continue
+        if not is_near_used_interval(stamp):
+            candidates.append(stamp)
+
+    candidates = sorted(set(candidates))
     if len(candidates) <= max_frames:
         return candidates
-    if max_frames <= 0:
-        return []
-    indexes = {
-        round(index * (len(candidates) - 1) / max(1, max_frames - 1))
-        for index in range(max_frames)
-    }
-    return [candidates[index] for index in sorted(indexes)]
+
+    # Farthest-point selection spreads the limited frame budget across the
+    # remaining usable timeline instead of repeatedly sampling one region.
+    selected = [candidates[0], candidates[-1]] if max_frames > 1 else [candidates[len(candidates) // 2]]
+    while len(selected) < max_frames:
+        remaining = [stamp for stamp in candidates if stamp not in selected]
+        if not remaining:
+            break
+        next_stamp = max(
+            remaining,
+            key=lambda stamp: min(abs(stamp - chosen) for chosen in selected),
+        )
+        selected.append(next_stamp)
+    return sorted(selected)
 
 
 def extract_additional_frames(video_path, output_dir, sampled_times, duration,
-                              max_frames=12):
+                              max_frames=12, excluded_intervals=None):
     """Extract supplemental original frames for analysis only; never render or alter video."""
     timestamps = _additional_frame_timestamps(
-        sampled_times, duration, max_frames=max_frames
+        sampled_times, duration, max_frames=max_frames,
+        excluded_intervals=excluded_intervals,
     )
     frames = []
     for index, timestamp in enumerate(timestamps):
@@ -644,7 +664,8 @@ def _combine_short_source_anchor(anchor, candidate_text, sampled_times, duration
 
 
 def _combine_long_source_moment_completion(existing_segments, candidate_text,
-                                           sampled_times, duration):
+                                           sampled_times, duration,
+                                           preferred_sampled_times=None):
     """Add exactly one real, distinct sampled moment to a validated long-source plan."""
     try:
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", candidate_text.strip(), flags=re.I)
@@ -697,6 +718,9 @@ def _combine_long_source_moment_completion(existing_segments, candidate_text,
         return None
     if not any(start <= stamp <= end for stamp in sampled_times) or not signature:
         return None
+    preferred = [float(value) for value in (preferred_sampled_times or [])]
+    if preferred and not any(start <= stamp <= end for stamp in preferred):
+        return None
     if any(start < item["end"] and item["start"] < end for item in anchors):
         return None
     if any(
@@ -720,6 +744,7 @@ def _combine_long_source_moment_completion(existing_segments, candidate_text,
 def _complete_long_source_moment_anchors(
     existing_segments, candidate_provider, sampled_times, duration,
     required_segments=5, attempts_per_moment=3,
+    preferred_sampled_times=None,
 ):
     """Complete a partial long-source plan, retrying rejected candidates safely.
 
@@ -738,7 +763,8 @@ def _complete_long_source_moment_anchors(
             )
             attempts += 1
             completed_plan = _combine_long_source_moment_completion(
-                anchors, candidate_text, sampled_times, duration
+                anchors, candidate_text, sampled_times, duration,
+                preferred_sampled_times=preferred_sampled_times,
             )
             if completed_plan:
                 anchors = json.loads(completed_plan)["segments"]
@@ -1093,6 +1119,8 @@ def analyze_video(filename):
                 and plan_result["status"] == "too_few_moments"
                 and 1 <= len(plan_result.get("validated_segments", [])) < required_segments
             ):
+                supplemental_frame_times = []
+
                 def request_completion_candidate(current_anchors, rejected_candidates, next_slot):
                     selected_duration = sum(
                         item["end"] - item["start"] for item in current_anchors
@@ -1124,7 +1152,13 @@ def analyze_video(filename):
                         + f"Existing validated moments: {json.dumps(current_anchors)}. "
                         + rejected_context + " "
                         + f"Source duration: {duration:.2f}s. "
-                        + f"Sampled timestamps: {sampled_times}. Visual report: {report}"
+                        + f"Sampled timestamps: {sampled_times}. "
+                        + (
+                            f"Supplemental source-frame timestamps to inspect first: {supplemental_frame_times}. "
+                            "The new segment MUST contain one of these supplemental timestamps. "
+                            if supplemental_frame_times else ""
+                        )
+                        + f"Visual report: {report}"
                     )
                     completion_response = client.responses.create(
                         model=MODEL, input=_build_frame_grounded_input(completion_prompt, frames)
@@ -1149,16 +1183,18 @@ def analyze_video(filename):
                     additional_frames = extract_additional_frames(
                         video_path, temp_dir, sampled_times, duration,
                         max_frames=12,
+                        excluded_intervals=[
+                            (item["start"], item["end"]) for item in anchors
+                        ],
                     )
                     if additional_frames:
                         frames.extend(additional_frames)
                         supplemental_frames_count = len(additional_frames)
-                        sampled_times = sorted(set(
-                            sampled_times + [
-                                round(timestamp, 2)
-                                for _, timestamp in additional_frames
-                            ]
-                        ))
+                        supplemental_frame_times = sorted({
+                            round(timestamp, 2)
+                            for _, timestamp in additional_frames
+                        })
+                        sampled_times = sorted(set(sampled_times + supplemental_frame_times))
                         anchors, supplemental_attempts = _complete_long_source_moment_anchors(
                             anchors,
                             request_completion_candidate,
@@ -1166,6 +1202,7 @@ def analyze_video(filename):
                             duration,
                             required_segments=required_segments,
                             attempts_per_moment=3,
+                            preferred_sampled_times=supplemental_frame_times,
                         )
                         completion_attempts += supplemental_attempts
 

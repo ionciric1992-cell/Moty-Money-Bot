@@ -793,6 +793,43 @@ class ParseAIEditPlanTests(unittest.TestCase):
         ))
         self.assertEqual(extra, sorted(extra))
 
+    def test_additional_frames_skip_intervals_already_used_by_selected_moments(self):
+        from ai_video import _additional_frame_timestamps
+        sampled = [round(index * 32.4 / 23, 2) for index in range(24)]
+        used = [(4.0, 8.0), (14.0, 18.0), (23.0, 27.0)]
+        extra = _additional_frame_timestamps(
+            sampled, 32.4, max_frames=12, excluded_intervals=used
+        )
+        self.assertEqual(len(extra), 12)
+        for stamp in extra:
+            self.assertTrue(all(
+                stamp < start - 0.35 or stamp > end + 0.35
+                for start, end in used
+            ))
+        self.assertEqual(extra, sorted(extra))
+        self.assertEqual(len(extra), len(set(extra)))
+
+    def test_long_source_completion_requires_new_supplemental_frame_anchor(self):
+        anchors = [
+            {"start": 0.5, "end": 3.5, "caption": "Opening", "visual_signature": "standing full body arms extended"},
+            {"start": 7.0, "end": 10.0, "caption": "Raised leg", "visual_signature": "one leg lifted beside pole"},
+            {"start": 14.0, "end": 17.0, "caption": "Side turn", "visual_signature": "torso turned sideways gripping pole"},
+            {"start": 22.0, "end": 25.0, "caption": "Floor finish", "visual_signature": "seated on floor legs extended"},
+        ]
+        old_sample_candidate = """{"segments":[{"start":18,"end":21,"caption":"Old sample","visual_signature":"close view smiling toward camera"}]}"""
+        new_sample_candidate = """{"segments":[{"start":26,"end":29,"caption":"New sample","visual_signature":"close view smiling toward camera"}]}"""
+        rejected = _combine_long_source_moment_completion(
+            anchors, old_sample_candidate, [1, 8, 15, 20, 23, 27], 32.4,
+            preferred_sampled_times=[27],
+        )
+        accepted = _combine_long_source_moment_completion(
+            anchors, new_sample_candidate, [1, 8, 15, 20, 23, 27], 32.4,
+            preferred_sampled_times=[27],
+        )
+        self.assertIsNone(rejected)
+        self.assertIsNotNone(accepted)
+        self.assertEqual(len(__import__("json").loads(accepted)["segments"]), 5)
+
     def test_four_of_five_long_source_moments_reports_exact_shortfall(self):
         plan = """{"segments": [
             {"start": 0.5, "end": 3.5, "caption": "Opening", "visual_signature": "standing full body arms extended"},
