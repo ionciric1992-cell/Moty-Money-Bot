@@ -80,6 +80,8 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertIn("one fixed camera scale", SHOT_DIVERSITY_GUIDANCE)
         self.assertIn("Do not reuse a caption", SHOT_DIVERSITY_GUIDANCE)
         self.assertIn("leave a caption empty", SHOT_DIVERSITY_GUIDANCE)
+        self.assertIn("complete standalone phrase", SHOT_DIVERSITY_GUIDANCE)
+        self.assertIn("unfinished conjunction, preposition, or clause", SHOT_DIVERSITY_GUIDANCE)
 
     def test_keeps_more_segments_for_long_source(self):
         plan = """{"segments": [
