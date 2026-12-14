@@ -837,7 +837,7 @@ def analyze_video(filename):
                 )
             retry_prompt += (
                 SHOT_DIVERSITY_GUIDANCE
-                + "For every short-source segment, include a distinct visual_signature grounded in a sampled frame. " +
+                + "For every selected segment, include a distinct visual_signature grounded in a sampled frame. " +
                 "Do not repeat footage to reach the duration target. Do not select "
                 "the same unchanged pose or scene more than once. Do not invent "
                 "movement between still frames. Use different captions only when "
