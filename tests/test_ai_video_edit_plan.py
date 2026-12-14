@@ -781,6 +781,35 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(len(completed), 3)
 
 
+    def test_additional_frame_sampling_targets_gaps_without_reusing_sampled_timestamps(self):
+        from ai_video import _additional_frame_timestamps
+        sampled = [round(index * 32.4 / 23, 2) for index in range(24)]
+        extra = _additional_frame_timestamps(sampled, 32.4, max_frames=12)
+        self.assertEqual(len(extra), 12)
+        self.assertTrue(all(0 < stamp < 32.4 for stamp in extra))
+        self.assertTrue(all(
+            min(abs(stamp - existing) for existing in sampled) >= 0.25
+            for stamp in extra
+        ))
+        self.assertEqual(extra, sorted(extra))
+
+    def test_four_of_five_long_source_moments_reports_exact_shortfall(self):
+        plan = """{"segments": [
+            {"start": 0.5, "end": 3.5, "caption": "Opening", "visual_signature": "standing full body arms extended"},
+            {"start": 7.0, "end": 10.0, "caption": "Raised leg", "visual_signature": "one leg lifted beside pole"},
+            {"start": 14.0, "end": 17.0, "caption": "Side turn", "visual_signature": "torso turned sideways gripping pole"},
+            {"start": 22.0, "end": 25.0, "caption": "Floor finish", "visual_signature": "seated on floor legs extended"}
+        ]}"""
+        result = _validate_edit_plan(
+            plan, [1, 8, 15, 23], 32.4,
+            target_min_duration=15.0, minimum_segments=5,
+            minimum_timeline_span=0.55, require_visual_signatures=True,
+        )
+        self.assertEqual(result["status"], "too_few_moments")
+        self.assertEqual(result["diagnostics"]["accepted_moments"], 4)
+        self.assertEqual(result["diagnostics"]["required_moments"], 5)
+        self.assertIn("4 of 5", result["diagnostics"]["failure_reason"])
+
     def test_planning_prompt_requires_original_frame_evidence(self):
         self.assertIn("inspect the attached original images yourself", FRAME_GROUNDING_GUIDANCE)
         self.assertIn("whose timestamp lies inside that segment", FRAME_GROUNDING_GUIDANCE)

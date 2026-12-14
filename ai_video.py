@@ -127,6 +127,63 @@ def extract_frames(video_path, output_dir):
 
 
 
+def _additional_frame_timestamps(sampled_times, duration, max_frames=12):
+    """Choose extra real-frame timestamps midway between already sampled frames."""
+    ordered = sorted({
+        float(value) for value in sampled_times
+        if 0.0 <= float(value) <= duration
+    })
+    gaps = [
+        (left, right) for left, right in zip(ordered, ordered[1:])
+        if right - left >= 0.50
+    ]
+    candidates = [
+        round((left + right) / 2.0, 3)
+        for left, right in gaps
+    ]
+    candidates = [
+        stamp for stamp in candidates
+        if all(abs(stamp - existing) >= 0.25 for existing in ordered)
+    ]
+    if len(candidates) <= max_frames:
+        return candidates
+    if max_frames <= 0:
+        return []
+    indexes = {
+        round(index * (len(candidates) - 1) / max(1, max_frames - 1))
+        for index in range(max_frames)
+    }
+    return [candidates[index] for index in sorted(indexes)]
+
+
+def extract_additional_frames(video_path, output_dir, sampled_times, duration,
+                              max_frames=12):
+    """Extract supplemental original frames for analysis only; never render or alter video."""
+    timestamps = _additional_frame_timestamps(
+        sampled_times, duration, max_frames=max_frames
+    )
+    frames = []
+    for index, timestamp in enumerate(timestamps):
+        output_path = output_dir / f"extra_frame_{index}.jpg"
+        command = [
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            "-ss", f"{timestamp:.3f}", "-i", str(video_path),
+            "-frames:v", "1", "-vf", "scale=1280:-2", "-q:v", "2",
+            str(output_path),
+        ]
+        try:
+            subprocess.run(
+                command, capture_output=True, text=True,
+                timeout=FRAME_TIMEOUT, check=True,
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            continue
+        if output_path.is_file() and output_path.stat().st_size > 0:
+            frames.append((output_path, timestamp))
+    return frames
+
+
+
 def _build_frame_grounded_input(prompt, frames):
     """Attach original sampled frames and exact timestamps to a vision request."""
     content = [{"type": "input_text", "text": prompt}]
@@ -301,6 +358,10 @@ def _edit_plan_result(status, segments, duration, target_min_duration=None,
             "required_moments": required_segments,
             "timeline_span_seconds": round(timeline_span, 2),
             "required_timeline_span_seconds": round(duration * minimum_timeline_span, 2),
+            "failure_reason": (
+                f"Only {len(segments)} of {required_segments} distinct moments passed validation."
+                if status == "too_few_moments" else ""
+            ),
         },
     }
 
@@ -1078,6 +1139,36 @@ def analyze_video(filename):
                     required_segments=required_segments,
                     attempts_per_moment=3,
                 )
+
+                # A 4-of-5 result gets one supplemental evidence pass. New frames
+                # are sampled only between previously inspected timestamps and
+                # are attached to the same source-grounded completion request.
+                supplemental_frames_count = 0
+                supplemental_attempts = 0
+                if len(anchors) == required_segments - 1:
+                    additional_frames = extract_additional_frames(
+                        video_path, temp_dir, sampled_times, duration,
+                        max_frames=12,
+                    )
+                    if additional_frames:
+                        frames.extend(additional_frames)
+                        supplemental_frames_count = len(additional_frames)
+                        sampled_times = sorted(set(
+                            sampled_times + [
+                                round(timestamp, 2)
+                                for _, timestamp in additional_frames
+                            ]
+                        ))
+                        anchors, supplemental_attempts = _complete_long_source_moment_anchors(
+                            anchors,
+                            request_completion_candidate,
+                            sampled_times,
+                            duration,
+                            required_segments=required_segments,
+                            attempts_per_moment=3,
+                        )
+                        completion_attempts += supplemental_attempts
+
                 completed_plan = json.dumps({"segments": anchors})
                 completed_result = _validate_edit_plan(
                     completed_plan, sampled_times, duration,
@@ -1089,6 +1180,16 @@ def analyze_video(filename):
                 )
                 plan_result = completed_result
                 edit_segments = completed_result["segments"]
+                if not edit_segments and plan_result["status"] == "too_few_moments":
+                    plan_result["diagnostics"]["completion_attempts"] = completion_attempts
+                    plan_result["diagnostics"]["supplemental_frames_analyzed"] = supplemental_frames_count
+                    plan_result["diagnostics"]["completion_failure_reason"] = (
+                        f"Only {len(anchors)} of {required_segments} distinct, "
+                        "frame-verified moments passed validation after bounded retries. "
+                        f"Additional candidate attempts: {completion_attempts}; "
+                        f"supplemental source frames inspected: {supplemental_frames_count}. "
+                        "No unverified or repeated footage was added."
+                    )
 
         return {
             "filename": filename,

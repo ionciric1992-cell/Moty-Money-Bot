@@ -704,6 +704,14 @@ def ai_edit_video_page():
                     f"timeline span: {diagnostics.get('timeline_span_seconds', '?')} s "
                     f"(required {diagnostics.get('required_timeline_span_seconds', '?')} s)."
                 )
+                failure_reason = diagnostics.get("completion_failure_reason") or diagnostics.get("failure_reason")
+                if failure_reason:
+                    message += " Reason: " + failure_reason
+                if diagnostics.get("completion_attempts") is not None:
+                    message += (
+                        f" Attempts: {diagnostics['completion_attempts']}; "
+                        f"additional frames: {diagnostics.get('supplemental_frames_analyzed', 0)}."
+                    )
             flash(message, "error")
             return redirect("/video-studio")
 
