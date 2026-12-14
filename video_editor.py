@@ -19,6 +19,7 @@ MAX_AI_SEGMENT_DURATION = 45.0
 MIN_SEGMENT_DURATION = 0.5
 AI_MONTAGE_WORK_WIDTH = 540
 AI_MONTAGE_WORK_HEIGHT = 960
+AI_MONTAGE_CAPTION_FONT_SIZE = 22
 
 logger = logging.getLogger(__name__)
 
@@ -254,6 +255,19 @@ def _ai_montage_work_filter():
     )
 
 
+def _ai_montage_caption_filter(caption_path):
+    """Render consistent, high-contrast captions in the 540x960 work frame."""
+    # Caption files are generated internally with UUID-based names under EDITED_DIR.
+    escaped_path = str(caption_path)
+    return (
+        f"drawtext=textfile='{escaped_path}':"
+        f"fontcolor=white:fontsize={AI_MONTAGE_CAPTION_FONT_SIZE}:"
+        "borderw=3:bordercolor=black:"
+        "box=1:boxcolor=black@0.62:boxborderw=10:"
+        "x=(w-text_w)/2:y=h*0.72"
+    )
+
+
 def create_ai_edited_video(filename, segments):
     """Create a vertical montage from source intervals with smooth crossfades.
 
@@ -300,13 +314,7 @@ def create_ai_edited_video(filename, segments):
                 caption_path = EDITED_DIR / f"{work_id}.caption{index}.txt"
                 caption_path.write_text(caption, encoding="utf-8")
                 caption_paths[-1] = caption_path
-                caption_file = str(caption_path).replace("\\\\", "\\\\\\\\").replace(":", "\\\\:")
-                video_filter += (
-                    f",drawtext=textfile='{caption_file}':"
-                    "fontcolor=white:fontsize=16:borderw=2:bordercolor=black:"
-                    "box=1:boxcolor=black@0.48:boxborderw=6:"
-                    "x=(w-text_w)/2:y=h*0.78"
-                )
+                video_filter += "," + _ai_montage_caption_filter(caption_path)
             command.extend([
                 "-vf", video_filter,
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
@@ -339,15 +347,7 @@ def create_ai_edited_video(filename, segments):
             if has_audio:
                 single_command.extend(["-map", "0:a:0?"])
             single_command.extend([
-                "-vf", (
-                    f"drawtext=textfile='{str(caption_paths[0]).replace(chr(92), chr(92)*2).replace(':', chr(92)+':')}':"
-                    "fontcolor=white:fontsize=24:borderw=2:bordercolor=black:"
-                    "box=1:boxcolor=black@0.48:boxborderw=8:"
-                    "x=(w-text_w)/2:y=h*0.78,"
-                    "scale=1080:1920:flags=bilinear,setsar=1,format=yuv420p"
-                ) if caption_paths[0] else (
-                    "scale=1080:1920:flags=bilinear,setsar=1,format=yuv420p"
-                ),
+                "-vf", "scale=1080:1920:flags=bilinear,setsar=1,format=yuv420p",
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
                 "-pix_fmt", "yuv420p", "-r", "30", "-threads", "1",
             ])
@@ -369,7 +369,7 @@ def create_ai_edited_video(filename, segments):
                 offset = max(0.0, current_duration - fade_duration)
                 filters = [
                     "[0:v]settb=AVTB[v0];[1:v]settb=AVTB[v1];"
-                    f"[v0][v1]xfade=transition=fadeblack:"
+                    f"[v0][v1]xfade=transition=fade:"
                     f"duration={fade_duration:.3f}:offset={offset:.3f},"
                     "setsar=1,fps=30,format=yuv420p,settb=AVTB[vout]"
                 ]
@@ -446,9 +446,11 @@ def create_ai_edited_video(filename, segments):
             "edit_mode": "ai_selected_source_segments_crossfade",
             "segments_used": len(selected),
             "source_segments": selected,
-            "transition": "fadeblack",
+            "transition": "fade",
             "transition_duration_seconds": round(fade_duration, 2) if len(selected) > 1 else 0,
             "duration_seconds": round(actual_duration, 2),
+            "source_has_audio": has_audio,
+            "audio_included": output_has_audio,
         }
     finally:
         for path in [temporary_output, *segment_paths, *caption_paths, *locals().get("merge_paths", [])]:
