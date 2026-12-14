@@ -179,7 +179,8 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertIn("genuine mix of shot scales", SHOT_DIVERSITY_GUIDANCE)
         self.assertIn("one fixed camera scale", SHOT_DIVERSITY_GUIDANCE)
         self.assertIn("Do not reuse a caption", SHOT_DIVERSITY_GUIDANCE)
-        self.assertIn("leave a caption empty", SHOT_DIVERSITY_GUIDANCE)
+        self.assertIn("neutral, complete phrase", SHOT_DIVERSITY_GUIDANCE)
+        self.assertIn("different semantic focus", SHOT_DIVERSITY_GUIDANCE)
         self.assertIn("complete standalone phrase", SHOT_DIVERSITY_GUIDANCE)
         self.assertIn("unfinished conjunction, preposition, or clause", SHOT_DIVERSITY_GUIDANCE)
 
