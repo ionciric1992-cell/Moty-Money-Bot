@@ -591,7 +591,7 @@ class ParseAIEditPlanTests(unittest.TestCase):
             anchors, repeated, [1, 8, 15, 23, 29], 32.4
         ))
         self.assertIsNone(_combine_long_source_moment_completion(
-            anchors, unanchored, [1, 8, 15, 23, 29], 32.4
+            anchors, unanchored, [1, 8, 15, 23, 26], 32.4
         ))
 
     def test_long_source_completion_rejects_overlapping_moment(self):
