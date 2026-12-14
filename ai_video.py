@@ -232,6 +232,9 @@ def _edit_plan_result(status, segments, duration, target_min_duration=None,
     return {
         "status": status,
         "segments": segments if status == "ready" else [],
+        # Keep validated anchors available for a constrained completion retry;
+        # rejected plans still expose no renderable segments to callers.
+        "validated_segments": segments,
         "diagnostics": {
             "source_duration_seconds": round(duration, 2),
             "selected_duration_seconds": round(selected, 2),
@@ -512,6 +515,81 @@ def _combine_short_source_anchor(anchor, candidate_text, sampled_times, duration
     ]
     combined.sort(key=lambda segment: segment["start"])
     return json.dumps({"segments": combined})
+
+
+def _combine_long_source_moment_completion(existing_segments, candidate_text,
+                                           sampled_times, duration):
+    """Add exactly one real, distinct sampled moment to a validated long-source plan."""
+    try:
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", candidate_text.strip(), flags=re.I)
+        payload = json.loads(cleaned)
+    except (AttributeError, TypeError, json.JSONDecodeError):
+        return None
+
+    proposed = payload.get("segments") if isinstance(payload, dict) else None
+    if not isinstance(proposed, list) or len(proposed) != 1:
+        return None
+    candidate = proposed[0]
+    if not isinstance(candidate, dict) or not 1 <= len(existing_segments) <= 6:
+        return None
+
+    anchors = []
+    for item in existing_segments:
+        try:
+            start, end = float(item["start"]), float(item["end"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        signature = re.sub(r"[\r\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
+        if not (0 <= start < end <= duration and 3.0 <= end - start <= 5.0):
+            return None
+        if not any(start <= stamp <= end for stamp in sampled_times) or not signature:
+            return None
+        anchors.append({
+            "start": start, "end": end,
+            "caption": str(item.get("caption", ""))[:30],
+            "visual_signature": signature,
+        })
+
+    anchors.sort(key=lambda item: item["start"])
+    for index, item in enumerate(anchors):
+        if index and anchors[index - 1]["end"] > item["start"]:
+            return None
+        if any(
+            _visual_signatures_are_similar(item["visual_signature"], prior["visual_signature"])
+            for prior in anchors[:index]
+        ):
+            return None
+
+    try:
+        start, end = float(candidate["start"]), float(candidate["end"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    signature = re.sub(
+        r"[\r\n]+", " ", str(candidate.get("visual_signature", ""))
+    ).strip()[:100]
+    if not (0 <= start < end <= duration and 3.0 <= end - start <= 5.0):
+        return None
+    if not any(start <= stamp <= end for stamp in sampled_times) or not signature:
+        return None
+    if any(start < item["end"] and item["start"] < end for item in anchors):
+        return None
+    if any(
+        _visual_signatures_are_similar(signature, item["visual_signature"])
+        for item in anchors
+    ):
+        return None
+
+    caption = re.sub(r"[\r\n]+", " ", str(candidate.get("caption", ""))).strip()[:30]
+    if caption and any(_captions_are_too_similar(caption, item["caption"]) for item in anchors if item["caption"]):
+        caption = ""
+    anchors.append({
+        "start": round(start, 3), "end": round(end, 3),
+        "caption": caption, "visual_signature": signature,
+    })
+    anchors.sort(key=lambda item: item["start"])
+    return json.dumps({"segments": anchors})
+
+
 
 def _parse_edit_plan(
     plan_text, sampled_times, duration, target_min_duration=None,
@@ -832,6 +910,51 @@ def analyze_video(filename):
                     if repaired_result["status"] == "ready":
                         plan_result = repaired_result
                         edit_segments = repaired_result["segments"]
+
+
+            # Long sources require five distinct moments. If the full-plan retry
+            # still returns exactly four validated anchors, request only the
+            # missing fifth moment rather than discarding the four good choices.
+            if (
+                not edit_segments
+                and duration >= 20
+                and plan_result["status"] == "too_few_moments"
+                and len(plan_result.get("validated_segments", [])) == required_segments - 1
+            ):
+                anchors = plan_result["validated_segments"]
+                completion_prompt = (
+                    "Return JSON only with exactly ONE additional montage segment. "
+                    "It must be grounded in one supplied sampled timestamp outside all "
+                    "existing intervals and show a clearly different visible pose, "
+                    "body position, action, or framing. Do not repeat an existing moment, "
+                    "invent movement, or use an unsampled time. The segment must be "
+                    "3.0 to 5.0 seconds, non-overlapping, and include a concise "
+                    "visual_signature based on visible evidence. Caption may be empty. "
+                    "If no genuinely distinct moment is visible, return "
+                    '{"segments":[]} . '
+                    + SHOT_DIVERSITY_GUIDANCE
+                    + f"Existing validated moments: {json.dumps(anchors)}. "
+                    + f"Source duration: {duration:.2f}s. "
+                    + f"Sampled timestamps: {sampled_times}. Visual report: {report}"
+                )
+                completion_response = client.responses.create(
+                    model=MODEL, input=completion_prompt
+                )
+                completion_text = (completion_response.output_text or "").strip()
+                completed_plan = _combine_long_source_moment_completion(
+                    anchors, completion_text, sampled_times, duration
+                )
+                if completed_plan:
+                    completed_result = _validate_edit_plan(
+                        completed_plan, sampled_times, duration,
+                        target_min_duration=required_minimum,
+                        maximum_duration=None,
+                        minimum_segments=required_segments,
+                        minimum_timeline_span=required_timeline_span,
+                    )
+                    if completed_result["status"] == "ready":
+                        plan_result = completed_result
+                        edit_segments = completed_result["segments"]
 
         return {
             "filename": filename,
