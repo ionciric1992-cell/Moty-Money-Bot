@@ -1,6 +1,6 @@
 import unittest
 
-from ai_video import _combine_short_source_anchor, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan
+from ai_video import _combine_short_source_anchor, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar
 
 
 class ParseAIEditPlanTests(unittest.TestCase):
@@ -397,6 +397,26 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertIsNone(
             _combine_short_source_anchor(anchor, overlapping, [1, 3], 12.35)
         )
+
+
+    def test_detects_repeated_pose_after_ignoring_generic_visual_words(self):
+        self.assertTrue(_visual_signatures_are_similar(
+            "person in black outfit standing full body camera wide",
+            "woman wearing black outfit full body standing pose",
+        ))
+
+    def test_accepts_distinct_pose_and_camera_framing(self):
+        self.assertFalse(_visual_signatures_are_similar(
+            "standing full body with raised arms",
+            "close up face holding sunglasses",
+        ))
+
+    def test_missing_distinctive_visual_evidence_is_not_treated_as_diverse(self):
+        self.assertTrue(_visual_signatures_are_similar(
+            "person wearing outfit in scene",
+            "woman shown in background",
+        ))
+
 
 
 if __name__ == "__main__":
