@@ -3,6 +3,7 @@ import re
 import base64
 import difflib
 import json
+import math
 import subprocess
 import tempfile
 
@@ -412,8 +413,10 @@ def _expand_short_source_segments(plan_text, sampled_times, duration,
         if remaining > 1e-5:
             return None
         expanded.append({
-            "start": round(start, 3),
-            "end": round(end, 3),
+            # Round outward to milliseconds so quantization cannot reduce
+            # selected coverage below the required minimum.
+            "start": math.floor(start * 1000) / 1000,
+            "end": math.ceil(end * 1000) / 1000,
             "caption": item["caption"],
             "visual_signature": item["visual_signature"],
         })
