@@ -116,6 +116,10 @@ class ParseAIEditPlanTests(unittest.TestCase):
             "Focused grip and posture",
         )
         self.assertEqual(_clean_montage_caption("While the dancer turns"), "")
+        self.assertEqual(
+            _clean_montage_caption("Woman sitting on floor near"),
+            "Woman sitting on floor",
+        )
 
     def test_plan_validation_cleans_incomplete_captions_without_changing_source_ranges(self):
         plan = """{"segments": [
