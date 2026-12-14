@@ -167,15 +167,34 @@ def _caption_content_words(value):
     return normalized
 
 
+_CAPTION_DANGLING_ENDINGS = {
+    "a", "an", "the", "and", "or", "but", "to", "of", "for",
+    "with", "from", "while", "as", "at", "in", "on", "by",
+    "into", "during", "after", "before", "through", "around",
+    "over", "under", "because",
+}
+_CAPTION_DANGLING_STARTS = {"and", "or", "but", "while", "because", "although"}
+
+
 def _clean_montage_caption(value, limit=30):
-    """Keep captions concise without cutting a word in half."""
-    caption = re.sub(r"[\r\n]+", " ", str(value or "")).strip()
-    if len(caption) <= limit:
-        return caption
-    shortened = caption[:limit + 1]
-    if " " in shortened:
-        shortened = shortened.rsplit(" ", 1)[0]
-    return shortened.strip() or caption[:limit]
+    """Keep short captions readable and remove fragments cut at a phrase boundary."""
+    caption = re.sub(r"[\r\n]+", " ", str(value or "")).strip().strip('"\\'“”')
+    caption = re.sub(r"\s+", " ", caption)
+    if len(caption) > limit:
+        shortened = caption[:limit + 1]
+        if " " in shortened:
+            caption = shortened.rsplit(" ", 1)[0]
+        else:
+            return ""
+
+    words = caption.split()
+    if not words:
+        return ""
+    if words[0].casefold().strip(".,!?;:") in _CAPTION_DANGLING_STARTS:
+        return ""
+    while words and words[-1].casefold().strip(".,!?;:") in _CAPTION_DANGLING_ENDINGS:
+        words.pop()
+    return " ".join(words).strip()
 
 
 def _captions_are_too_similar(first, second):
@@ -836,9 +855,12 @@ def analyze_video(filename):
             "all 24 sampled frames. Do not invent "
             "movement between still frames. "
             "Include a visual_signature for each segment: a concise description of visible pose, framing, or object detail at the sampled timestamp. "
-            "Write one natural, concise on-screen caption per distinct scene, "
-            "based only on visible details nearest its midpoint. Use natural "
-            "English and correct grammar; 2 to 5 words, maximum 30 characters. "
+            "Write one natural, concise, complete standalone on-screen phrase per "
+            "distinct scene, based only on visible details nearest its midpoint. "
+            "Use natural English and correct grammar; 2 to 5 words, maximum 30 "
+            "characters. Never end a caption with a dangling conjunction or "
+            "preposition (for example: 'and', 'with', 'from', or 'while'). "
+            "Avoid sentence fragments, awkward gerunds, and unfinished clauses. "
             "Give every caption a different semantic focus: do not reuse "
             "the same action, pose, body-position, or scene concept with "
             "different wording. Do not repeat, lightly reword, or paraphrase "
