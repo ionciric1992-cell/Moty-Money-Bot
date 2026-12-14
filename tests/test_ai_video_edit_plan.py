@@ -649,6 +649,42 @@ class ParseAIEditPlanTests(unittest.TestCase):
         ))
 
 
+    def test_completes_three_long_source_anchors_with_two_distinct_sampled_moments(self):
+        anchors = [
+            {"start": 0.5, "end": 3.5, "caption": "Opening stance", "visual_signature": "standing full body arms extended"},
+            {"start": 8.0, "end": 11.0, "caption": "Raised leg", "visual_signature": "one leg lifted beside pole"},
+            {"start": 16.0, "end": 19.0, "caption": "Side rotation", "visual_signature": "torso turned sideways gripping pole"},
+        ]
+        first_candidate = """{"segments": [
+            {"start": 23.0, "end": 27.0, "caption": "Floor finish",
+             "visual_signature": "seated on floor legs extended"}
+        ]}"""
+        four_moments = _combine_long_source_moment_completion(
+            anchors, first_candidate, [1, 9, 17, 25, 30], 32.4
+        )
+        self.assertIsNotNone(four_moments)
+
+        import json
+        expanded_anchors = json.loads(four_moments)["segments"]
+        second_candidate = """{"segments": [
+            {"start": 28.0, "end": 32.0, "caption": "Final smile",
+             "visual_signature": "close view smiling toward camera"}
+        ]}"""
+        five_moments = _combine_long_source_moment_completion(
+            expanded_anchors, second_candidate, [1, 9, 17, 25, 30], 32.4
+        )
+        self.assertIsNotNone(five_moments)
+        result = _validate_edit_plan(
+            five_moments, [1, 9, 17, 25, 30], 32.4,
+            target_min_duration=15.0,
+            minimum_segments=5,
+            minimum_timeline_span=0.55,
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(len(result["segments"]), 5)
+
+
+
 
 if __name__ == "__main__":
     unittest.main()
