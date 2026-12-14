@@ -234,8 +234,9 @@ def _edit_plan_result(status, segments, duration, target_min_duration=None,
 def _validate_edit_plan(
     plan_text, sampled_times, duration, target_min_duration=None,
     maximum_duration=None, minimum_segments=None, minimum_timeline_span=0.55,
+    transition_duration=0.0,
 ):
-    """Validate AI plan and return a specific failure status."""
+    """Validate AI plan, accounting for overlap consumed by crossfades."""
     try:
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text.strip(), flags=re.I)
         payload = json.loads(cleaned)
@@ -289,10 +290,22 @@ def _validate_edit_plan(
                 return _edit_plan_result("repetitive_visual_moments", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     total = sum(x["end"] - x["start"] for x in accepted)
-    if target_min_duration is not None and total + 1e-6 < target_min_duration:
-        return _edit_plan_result("insufficient_duration", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
-    if maximum_duration is not None and total > maximum_duration + 1e-6:
-        return _edit_plan_result("duration_out_of_range", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
+    # FFmpeg crossfades consume overlap from the concatenated source clips.
+    # Require enough source footage to keep the final rendered video inside
+    # the requested duration range after every transition is applied.
+    transition_overlap = max(0, len(accepted) - 1) * max(0.0, transition_duration)
+    required_selected_duration = (
+        target_min_duration + transition_overlap
+        if target_min_duration is not None else None
+    )
+    maximum_selected_duration = (
+        maximum_duration + transition_overlap
+        if maximum_duration is not None else None
+    )
+    if required_selected_duration is not None and total + 1e-6 < required_selected_duration:
+        return _edit_plan_result("insufficient_duration", accepted, duration, required_selected_duration, maximum_selected_duration, required, minimum_timeline_span)
+    if maximum_selected_duration is not None and total > maximum_selected_duration + 1e-6:
+        return _edit_plan_result("duration_out_of_range", accepted, duration, required_selected_duration, maximum_selected_duration, required, minimum_timeline_span)
 
     midpoints = [(x["start"] + x["end"]) / 2 for x in accepted]
     if target_min_duration is not None and midpoints[-1] - midpoints[0] < duration * minimum_timeline_span:
@@ -354,9 +367,12 @@ def _expand_short_source_segments(plan_text, sampled_times, duration,
             return None
 
     selected = sum(item["end"] - item["start"] for item in segments)
-    if selected + 1e-6 >= target_min_duration:
+    transition_overlap = 0.20 * max(0, len(segments) - 1)
+    selected_target_min = target_min_duration + transition_overlap
+    selected_target_max = maximum_duration + transition_overlap
+    if selected + 1e-6 >= selected_target_min:
         return json.dumps({"segments": segments})
-    if target_min_duration > maximum_duration + 1e-6:
+    if selected_target_min > selected_target_max + 1e-6:
         return None
 
     # Split every unused gap at its midpoint. Each source interval can grow
@@ -376,7 +392,7 @@ def _expand_short_source_segments(plan_text, sampled_times, duration,
         current = item["end"] - item["start"]
         capacities.append(max(0.0, min(5.0 - current, item["start"] - lower + upper - item["end"])))
 
-    deficit = target_min_duration - selected
+    deficit = selected_target_min - selected
     additions = [0.0] * len(segments)
     active = {i for i, capacity in enumerate(capacities) if capacity > 1e-6}
     while deficit > 1e-6 and active:
@@ -425,7 +441,7 @@ def _expand_short_source_segments(plan_text, sampled_times, duration,
     if any(expanded[i - 1]["end"] > expanded[i]["start"] + 1e-6 for i in range(1, len(expanded))):
         return None
     repaired_duration = sum(item["end"] - item["start"] for item in expanded)
-    if repaired_duration + 1e-3 < target_min_duration or repaired_duration > maximum_duration + 1e-3:
+    if repaired_duration + 1e-3 < selected_target_min or repaired_duration > selected_target_max + 1e-3:
         return None
 
     return json.dumps({"segments": expanded})
@@ -600,22 +616,29 @@ def analyze_video(filename):
         # For short sources, explicitly distribute the minimum coverage across
         # the required moments so a two-moment plan cannot pass the prompt with
         # two individually short clips whose combined duration is insufficient.
-        short_source_min_segment = max(min_segment, target_min / required_segments)
+        short_source_min_segment = max(
+            min_segment,
+            (target_min + 0.20 * (required_segments - 1)) / required_segments,
+        )
         plan_prompt = (
             "Create a conservative TikTok montage plan using ONLY the supplied "
             "sampled timestamps and visual report. Return valid JSON only with "
             "this shape: {\"segments\":[{\"start\":number,"
             "\"end\":number,\"caption\":string,\"visual_signature\":string}]}. For a source this long, "
-            f"aim for a combined selected-source duration of {target_min:.1f} to "
-            f"{target_max:.1f} seconds. Choose 5 to 7 strong, visually distinct "
+            f"aim for a FINAL rendered duration of {target_min:.1f} to "
+            f"{target_max:.1f} seconds. The selected source intervals must include "
+            "an additional 0.20 seconds for each crossfade (number of moments minus one), "
+            "because transitions shorten the final render. Choose 5 to 7 strong, visually distinct "
             "moments when the source is at least 20 seconds; otherwise choose "
             "at least 2 genuinely distinct moments and use 60 to 70 percent of "
             "the useful source footage when the visual evidence supports it. "
             f"For a short source, each of the required 2 moments must be at least "
-            f"{short_source_min_segment:.2f} seconds so their combined duration can "
-            f"reach the {target_min:.2f}-second minimum; keep the total at or below "
-            f"{target_max:.2f} seconds. "
-            f"Each segment must be {max(min_segment, 3.0) if duration >= 20 else short_source_min_segment:.2f} "
+            f"{short_source_min_segment:.2f} seconds. Treat {target_min:.2f}–"
+            f"{target_max:.2f} seconds as the FINAL rendered range, not the raw "
+            "sum of selected intervals: add 0.20 seconds of source footage for "
+            "each crossfade (moments minus one). Keep the final render within "
+            "the requested range after those overlaps are subtracted. "
+            f"Each segment must be {max(min_segment, 3.0) if duration >= 20 else min_segment:.2f} "
             "to 5.0 seconds long, "
             "contain at least one supplied sampled timestamp, and stay within "
             "the source duration. Keep segments chronological, non-overlapping, "
@@ -665,6 +688,7 @@ def analyze_video(filename):
             maximum_duration=target_max if duration < 20 else None,
             minimum_segments=required_segments,
             minimum_timeline_span=required_timeline_span,
+            transition_duration=0.20 if duration < 20 else 0.0,
         )
 
         edit_segments = plan_result["segments"]
@@ -686,8 +710,10 @@ def analyze_video(filename):
                     "The previous plan did not use enough distinct useful footage. "
                     "Return corrected JSON with at least two and at most seven "
                     "non-overlapping, chronological, genuinely different moments. "
-                    "Selected source duration MUST be between "
-                    f"{required_minimum:.2f} and {target_max:.2f} seconds, covering "
+                    "FINAL rendered duration MUST be between "
+                    f"{required_minimum:.2f} and {target_max:.2f} seconds. Add "
+                    "0.20 seconds of selected source footage per crossfade (moments minus one). "
+                    "The final output must cover "
                     "at least 35% of the source timeline. When using exactly two "
                     f"moments, EACH must be at least {short_source_min_segment:.2f} "
                     "seconds so the combined duration reaches the minimum. Each "
@@ -712,6 +738,7 @@ def analyze_video(filename):
                 maximum_duration=target_max if duration < 20 else None,
                 minimum_segments=required_segments,
                 minimum_timeline_span=required_timeline_span,
+            transition_duration=0.20 if duration < 20 else 0.0,
             )
             edit_segments = plan_result["segments"]
 
@@ -758,6 +785,7 @@ def analyze_video(filename):
                             maximum_duration=target_max,
                             minimum_segments=required_segments,
                             minimum_timeline_span=required_timeline_span,
+            transition_duration=0.20 if duration < 20 else 0.0,
                         )
                         if repaired_result["status"] == "ready":
                             plan_result = repaired_result
@@ -781,6 +809,7 @@ def analyze_video(filename):
                         maximum_duration=target_max,
                         minimum_segments=required_segments,
                         minimum_timeline_span=required_timeline_span,
+            transition_duration=0.20 if duration < 20 else 0.0,
                     )
                     if repaired_result["status"] == "ready":
                         plan_result = repaired_result

@@ -319,9 +319,11 @@ class ParseAIEditPlanTests(unittest.TestCase):
             maximum_duration=12.35 * 0.70,
             minimum_segments=2,
             minimum_timeline_span=0.35,
+            transition_duration=0.20,
         )
         self.assertEqual(result["status"], "ready")
-        self.assertAlmostEqual(result["diagnostics"]["selected_duration_seconds"], 7.41, places=2)
+        selected = result["diagnostics"]["selected_duration_seconds"]
+        self.assertAlmostEqual(selected - 0.20, 12.35 * 0.60, places=2)
         self.assertLessEqual(result["segments"][0]["end"], result["segments"][1]["start"])
         self.assertTrue(all(item["start"] >= 0 and item["end"] <= 12.35 for item in result["segments"]))
 
@@ -361,6 +363,7 @@ class ParseAIEditPlanTests(unittest.TestCase):
             maximum_duration=12.35 * 0.70,
             minimum_segments=2,
             minimum_timeline_span=0.35,
+            transition_duration=0.20,
         )
         self.assertEqual(validated["status"], "ready")
         self.assertEqual(len(validated["segments"]), 2)
@@ -435,10 +438,12 @@ class ParseAIEditPlanTests(unittest.TestCase):
             maximum_duration=12.35 * 0.70,
             minimum_segments=2,
             minimum_timeline_span=0.35,
+            transition_duration=0.20,
         )
         self.assertEqual(result["status"], "ready")
         self.assertEqual(len(result["segments"]), 3)
-        self.assertGreaterEqual(result["diagnostics"]["coverage_percent"], 60.0)
+        selected = result["diagnostics"]["selected_duration_seconds"]
+        self.assertGreaterEqual(selected - 0.40, 12.35 * 0.60)
         self.assertTrue(all(
             result["segments"][i - 1]["end"] <= result["segments"][i]["start"]
             for i in range(1, len(result["segments"]))
@@ -472,6 +477,69 @@ class ParseAIEditPlanTests(unittest.TestCase):
             short_plan, [1, 3, 5], 12.35, 11.5, 12.0
         )
         self.assertIsNone(repaired)
+
+
+    def test_three_moments_include_two_crossfades_in_minimum_duration(self):
+        plan = """{"segments": [
+            {"start": 0.5, "end": 3.0, "caption": "Opening pose", "visual_signature": "standing full body arms raised"},
+            {"start": 4.2, "end": 6.7, "caption": "Middle action", "visual_signature": "seated side pose elbows on knees"},
+            {"start": 9.0, "end": 11.5, "caption": "Final detail", "visual_signature": "close up holding sunglasses"}
+        ]}"""
+        result = _validate_edit_plan(
+            plan, [1, 5, 10], 12.35,
+            target_min_duration=12.35 * 0.60,
+            maximum_duration=12.35 * 0.70,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+            transition_duration=0.20,
+        )
+        self.assertEqual(result["status"], "insufficient_duration")
+        self.assertAlmostEqual(result["diagnostics"]["required_duration_seconds"], 7.81, places=2)
+
+    def test_three_moments_pass_when_selected_source_covers_crossfade_loss(self):
+        plan = """{"segments": [
+            {"start": 0.5, "end": 3.0, "caption": "Opening pose", "visual_signature": "standing full body arms raised"},
+            {"start": 4.2, "end": 6.8, "caption": "Middle action", "visual_signature": "seated side pose elbows on knees"},
+            {"start": 9.0, "end": 11.91, "caption": "Final detail", "visual_signature": "close up holding sunglasses"}
+        ]}"""
+        result = _validate_edit_plan(
+            plan, [1, 5, 10], 12.35,
+            target_min_duration=12.35 * 0.60,
+            maximum_duration=12.35 * 0.70,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+            transition_duration=0.20,
+        )
+        self.assertEqual(result["status"], "ready")
+        selected = result["diagnostics"]["selected_duration_seconds"]
+        self.assertGreaterEqual(selected - 0.40, 12.35 * 0.60)
+
+    def test_three_moment_repair_expands_to_final_render_minimum(self):
+        short_plan = """{"segments": [
+            {"start": 0.5, "end": 2.8, "caption": "Opening pose", "visual_signature": "standing full body arms raised"},
+            {"start": 4.2, "end": 6.5, "caption": "Middle action", "visual_signature": "seated side pose elbows on knees"},
+            {"start": 9.0, "end": 11.12, "caption": "Final detail", "visual_signature": "close up holding sunglasses"}
+        ]}"""
+        repaired = _expand_short_source_segments(
+            short_plan, [1, 5, 10], 12.35, 12.35 * 0.60, 12.35 * 0.70
+        )
+        self.assertIsNotNone(repaired)
+        result = _validate_edit_plan(
+            repaired, [1, 5, 10], 12.35,
+            target_min_duration=12.35 * 0.60,
+            maximum_duration=12.35 * 0.70,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+            transition_duration=0.20,
+        )
+        self.assertEqual(result["status"], "ready")
+        selected = result["diagnostics"]["selected_duration_seconds"]
+        self.assertGreaterEqual(selected - 0.40, 12.35 * 0.60)
+        self.assertTrue(all(
+            result["segments"][i - 1]["end"] <= result["segments"][i]["start"]
+            for i in range(1, len(result["segments"]))
+        ))
+
 
 
 if __name__ == "__main__":
