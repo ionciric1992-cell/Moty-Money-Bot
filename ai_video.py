@@ -638,7 +638,7 @@ def analyze_video(filename):
             "sum of selected intervals: add 0.20 seconds of source footage for "
             "each crossfade (moments minus one). Keep the final render within "
             "the requested range after those overlaps are subtracted. "
-            f"Each segment must be {max(min_segment, 3.0) if duration >= 20 else short_source_min_segment:.2f} "
+            f"Each segment must be {max(min_segment, 3.0) if duration >= 20 else min_segment:.2f} "
             "to 5.0 seconds long, "
             "contain at least one supplied sampled timestamp, and stay within "
             "the source duration. Keep segments chronological, non-overlapping, "
