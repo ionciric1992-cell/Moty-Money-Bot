@@ -775,7 +775,7 @@ def analyze_video(filename):
                     "selected interval and visually distinct from it. Do not repeat the "
                     "existing moment, invent motion, or choose an unsampled time. "
                     + SHOT_DIVERSITY_GUIDANCE
-                    "The new segment must be 1.5 to 5.0 seconds, chronological relative "
+                    + "The new segment must be 1.5 to 5.0 seconds, chronological relative "
                     "to the existing segment, non-overlapping, and include a concise "
                     "visual_signature grounded in its sampled frame. Caption may be empty. "
                     "If no genuinely distinct moment is visible, return "
