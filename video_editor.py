@@ -347,12 +347,7 @@ def create_ai_edited_video(filename, segments):
             if has_audio:
                 single_command.extend(["-map", "0:a:0?"])
             single_command.extend([
-                "-vf", (
-                    _ai_montage_caption_filter(caption_paths[0])
-                    + ",scale=1080:1920:flags=bilinear,setsar=1,format=yuv420p"
-                ) if caption_paths[0] else (
-                    "scale=1080:1920:flags=bilinear,setsar=1,format=yuv420p"
-                ),
+                "-vf", "scale=1080:1920:flags=bilinear,setsar=1,format=yuv420p",
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
                 "-pix_fmt", "yuv420p", "-r", "30", "-threads", "1",
             ])
