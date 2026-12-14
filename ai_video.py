@@ -3,6 +3,7 @@ import re
 import base64
 import difflib
 import json
+import math
 import subprocess
 import tempfile
 
@@ -305,20 +306,20 @@ def _validate_edit_plan(
 
 def _expand_short_source_segments(plan_text, sampled_times, duration,
                                   target_min_duration, maximum_duration):
-    """Expand exactly two anchored short-source moments into adjacent source footage.
+    """Expand 2+ distinct anchored moments into adjacent unused source footage.
 
-    The original sampled-frame midpoint remains the anchor. Expansion is bounded
-    by the source edges and the neighboring segment, so footage is never repeated
-    and the two selected intervals cannot overlap.
+    Each original interval remains fully inside its repaired interval. Expansion
+    is limited to the source edges and midpoint partitions between neighboring
+    intervals, which prevents overlap and repeated footage for any segment count.
     """
     try:
-        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text.strip(), flags=re.I)
+        cleaned = re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", plan_text.strip(), flags=re.I)
         payload = json.loads(cleaned)
     except (AttributeError, TypeError, json.JSONDecodeError):
         return None
 
     proposed = payload.get("segments") if isinstance(payload, dict) else None
-    if not isinstance(proposed, list) or len(proposed) != 2:
+    if not isinstance(proposed, list) or not 2 <= len(proposed) <= 7:
         return None
 
     segments = []
@@ -343,48 +344,91 @@ def _expand_short_source_segments(plan_text, sampled_times, duration,
         })
 
     segments.sort(key=lambda item: item["start"])
-    if segments[0]["end"] > segments[1]["start"]:
-        return None
-    if _visual_signatures_are_similar(
-        segments[0]["visual_signature"], segments[1]["visual_signature"]
-    ):
-        return None
-
-    required_each = target_min_duration / 2.0
-    expanded = []
     for index, item in enumerate(segments):
-        lower_bound = expanded[-1]["end"] if expanded else 0.0
-        upper_bound = segments[index + 1]["start"] if index + 1 < len(segments) else duration
-        if upper_bound - lower_bound + 1e-6 < required_each:
+        if index and segments[index - 1]["end"] > item["start"]:
+            return None
+        if any(
+            _visual_signatures_are_similar(item["visual_signature"], prior["visual_signature"])
+            for prior in segments[:index]
+        ):
             return None
 
-        existing_length = item["end"] - item["start"]
-        desired_length = max(existing_length, required_each)
-        midpoint = (item["start"] + item["end"]) / 2.0
-        start = midpoint - desired_length / 2.0
-        end = start + desired_length
-        if start < lower_bound:
-            end += lower_bound - start
-            start = lower_bound
-        if end > upper_bound:
-            start -= end - upper_bound
-            end = upper_bound
-        if start < lower_bound - 1e-6 or end > upper_bound + 1e-6:
-            return None
+    selected = sum(item["end"] - item["start"] for item in segments)
+    if selected + 1e-6 >= target_min_duration:
+        return json.dumps({"segments": segments})
+    if target_min_duration > maximum_duration + 1e-6:
+        return None
 
+    # Split every unused gap at its midpoint. Each source interval can grow
+    # only inside its own partition, so expansions can never collide.
+    bounds = []
+    for index, item in enumerate(segments):
+        lower = 0.0 if index == 0 else (
+            segments[index - 1]["end"] + item["start"]
+        ) / 2.0
+        upper = duration if index == len(segments) - 1 else (
+            item["end"] + segments[index + 1]["start"]
+        ) / 2.0
+        bounds.append((lower, upper))
+
+    capacities = []
+    for item, (lower, upper) in zip(segments, bounds):
+        current = item["end"] - item["start"]
+        capacities.append(max(0.0, min(5.0 - current, item["start"] - lower + upper - item["end"])))
+
+    deficit = target_min_duration - selected
+    additions = [0.0] * len(segments)
+    active = {i for i, capacity in enumerate(capacities) if capacity > 1e-6}
+    while deficit > 1e-6 and active:
+        share = deficit / len(active)
+        progressed = 0.0
+        for index in list(active):
+            remaining_capacity = capacities[index] - additions[index]
+            amount = min(share, remaining_capacity)
+            additions[index] += amount
+            progressed += amount
+            if capacities[index] - additions[index] <= 1e-6:
+                active.remove(index)
+        deficit -= progressed
+        if progressed <= 1e-9:
+            break
+
+    if deficit > 1e-4:
+        return None
+
+    expanded = []
+    for item, (lower, upper), addition in zip(segments, bounds, additions):
+        start, end = item["start"], item["end"]
+        remaining = addition
+        left = min(remaining / 2.0, start - lower)
+        start -= left
+        remaining -= left
+        right = min(remaining, upper - end)
+        end += right
+        remaining -= right
+        if remaining > 1e-5:
+            extra_left = min(remaining, start - lower)
+            start -= extra_left
+            remaining -= extra_left
+        if remaining > 1e-5:
+            return None
         expanded.append({
-            "start": round(start, 3),
-            "end": round(end, 3),
+            # Round outward to milliseconds so quantization cannot reduce
+            # selected coverage below the required minimum.
+            "start": math.floor(start * 1000) / 1000,
+            "end": math.ceil(end * 1000) / 1000,
             "caption": item["caption"],
             "visual_signature": item["visual_signature"],
         })
 
-    selected = sum(item["end"] - item["start"] for item in expanded)
-    if selected + 1e-6 < target_min_duration or selected > maximum_duration + 1e-6:
+    expanded.sort(key=lambda item: item["start"])
+    if any(expanded[i - 1]["end"] > expanded[i]["start"] + 1e-6 for i in range(1, len(expanded))):
+        return None
+    repaired_duration = sum(item["end"] - item["start"] for item in expanded)
+    if repaired_duration + 1e-3 < target_min_duration or repaired_duration > maximum_duration + 1e-3:
         return None
 
     return json.dumps({"segments": expanded})
-
 
 def _combine_short_source_anchor(anchor, candidate_text, sampled_times, duration):
     """Combine one validated moment with one separately proposed distinct anchor."""
