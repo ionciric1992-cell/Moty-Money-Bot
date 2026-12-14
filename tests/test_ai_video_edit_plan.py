@@ -469,7 +469,7 @@ class ParseAIEditPlanTests(unittest.TestCase):
             {"start": 3.7, "end": 5.2, "caption": "Third", "visual_signature": "close up holding sunglasses"}
         ]}"""
         repaired = _expand_short_source_segments(
-            short_plan, [1, 3, 5], 12.35, 12.35 * 0.60, 12.35 * 0.70
+            short_plan, [1, 3, 5], 12.35, 11.5, 12.0
         )
         self.assertIsNone(repaired)
 
