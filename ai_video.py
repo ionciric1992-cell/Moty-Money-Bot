@@ -247,7 +247,7 @@ def _caption_content_words(value):
 _CAPTION_DANGLING_ENDINGS = {
     "a", "an", "the", "and", "or", "but", "to", "of", "for",
     "with", "from", "while", "as", "at", "in", "on", "by",
-    "into", "during", "after", "before", "through", "around",
+    "into", "during", "after", "before", "through", "around", "near",
     "over", "under", "because",
 }
 _CAPTION_DANGLING_STARTS = {"and", "or", "but", "while", "because", "although"}
