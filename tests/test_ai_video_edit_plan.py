@@ -419,5 +419,60 @@ class ParseAIEditPlanTests(unittest.TestCase):
 
 
 
+    def test_expands_three_distinct_moments_to_minimum_coverage_without_overlap(self):
+        short_plan = """{"segments": [
+            {"start": 0.5, "end": 2.8, "caption": "Opening pose", "visual_signature": "standing full body arms raised"},
+            {"start": 4.2, "end": 6.5, "caption": "Middle action", "visual_signature": "seated side pose elbows on knees"},
+            {"start": 9.0, "end": 11.12, "caption": "Final detail", "visual_signature": "close up holding sunglasses"}
+        ]}"""
+        repaired = _expand_short_source_segments(
+            short_plan, [1, 5, 10], 12.35, 12.35 * 0.60, 12.35 * 0.70
+        )
+        self.assertIsNotNone(repaired)
+        result = _validate_edit_plan(
+            repaired, [1, 5, 10], 12.35,
+            target_min_duration=12.35 * 0.60,
+            maximum_duration=12.35 * 0.70,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(len(result["segments"]), 3)
+        self.assertGreaterEqual(result["diagnostics"]["coverage_percent"], 60.0)
+        self.assertTrue(all(
+            result["segments"][i - 1]["end"] <= result["segments"][i]["start"]
+            for i in range(1, len(result["segments"]))
+        ))
+        self.assertTrue(all(0 <= item["start"] < item["end"] <= 12.35 for item in result["segments"]))
+
+    def test_expansion_keeps_every_original_anchor_inside_its_segment(self):
+        short_plan = """{"segments": [
+            {"start": 0.5, "end": 2.8, "caption": "Opening pose", "visual_signature": "standing full body arms raised"},
+            {"start": 4.2, "end": 6.5, "caption": "Middle action", "visual_signature": "seated side pose elbows on knees"},
+            {"start": 9.0, "end": 11.12, "caption": "Final detail", "visual_signature": "close up holding sunglasses"}
+        ]}"""
+        repaired = _expand_short_source_segments(
+            short_plan, [1, 5, 10], 12.35, 12.35 * 0.60, 12.35 * 0.70
+        )
+        self.assertIsNotNone(repaired)
+        import json
+        original_segments = json.loads(short_plan)["segments"]
+        repaired_segments = json.loads(repaired)["segments"]
+        for original, expanded in zip(original_segments, repaired_segments):
+            self.assertLessEqual(expanded["start"], original["start"])
+            self.assertGreaterEqual(expanded["end"], original["end"])
+
+    def test_does_not_expand_three_moments_when_adjacent_unused_footage_is_insufficient(self):
+        short_plan = """{"segments": [
+            {"start": 0.5, "end": 2.0, "caption": "First", "visual_signature": "standing full body arms raised"},
+            {"start": 2.1, "end": 3.6, "caption": "Second", "visual_signature": "seated side pose elbows on knees"},
+            {"start": 3.7, "end": 5.2, "caption": "Third", "visual_signature": "close up holding sunglasses"}
+        ]}"""
+        repaired = _expand_short_source_segments(
+            short_plan, [1, 3, 5], 12.35, 12.35 * 0.60, 12.35 * 0.70
+        )
+        self.assertIsNone(repaired)
+
+
 if __name__ == "__main__":
     unittest.main()
