@@ -242,6 +242,9 @@ SHOT_DIVERSITY_GUIDANCE = (
     "CAPTION DIVERSITY: each caption must identify a different visible detail or action and belong only to its own segment. "
     "Do not reuse a caption, its key phrase, or a generic slogan across segments; leave a caption empty when no distinct, "
     "accurate wording is available. Never add captions to compensate for a visually repetitive selection. "
+    "CAPTION COMPLETENESS: every non-empty caption must be a complete standalone phrase with natural grammar. "
+    "Never end with an unfinished conjunction, preposition, or clause (such as 'and', 'with', 'from', or 'while'). "
+    "If a complete phrase cannot fit the 30-character limit, shorten it at a natural phrase boundary or leave it empty. "
 )
 
 _VISUAL_GENERIC_WORDS = {
