@@ -178,7 +178,7 @@ _CAPTION_DANGLING_STARTS = {"and", "or", "but", "while", "because", "although"}
 
 def _clean_montage_caption(value, limit=30):
     """Keep short captions readable and remove fragments cut at a phrase boundary."""
-    caption = re.sub(r"[\r\n]+", " ", str(value or "")).strip().strip('"\\'“”')
+    caption = re.sub(r"[\r\n]+", " ", str(value or "")).strip().strip("\\\"'“”")
     caption = re.sub(r"\s+", " ", caption)
     if len(caption) > limit:
         shortened = caption[:limit + 1]
