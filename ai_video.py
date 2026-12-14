@@ -302,6 +302,96 @@ def _captions_are_too_similar(first, second):
     )
 
 
+_NEUTRAL_MONTAGE_CAPTIONS = (
+    "A visible pose",
+    "A clear view",
+    "A steady position",
+    "A still moment",
+    "A framed scene",
+    "A visual detail",
+    "A separate frame",
+)
+
+
+def _next_neutral_montage_caption(previous_captions):
+    """Choose a complete, non-repeating neutral fallback without inventing motion."""
+    for candidate in _NEUTRAL_MONTAGE_CAPTIONS:
+        if not any(
+            _captions_are_too_similar(candidate, previous)
+            for previous in previous_captions
+            if previous
+        ):
+            return candidate
+    return "Visible moment"
+
+
+def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
+    """Generate one frame-grounded caption per segment and enforce uniqueness."""
+    result = [dict(segment) for segment in segments]
+    previous_captions = []
+
+    for segment in result:
+        start, end = float(segment["start"]), float(segment["end"])
+        evidence_frames = [
+            (path, timestamp) for path, timestamp in frames
+            if start <= float(timestamp) <= end
+        ]
+        caption = ""
+
+        if evidence_frames:
+            prompt = (
+                "Write exactly ONE short on-screen caption for this one montage "
+                "segment. Inspect only the attached original source frames whose "
+                "timestamps fall inside this segment. Describe a directly visible "
+                "static pose, framing, or object detail. Do not infer movement from "
+                "a single still frame. Name a movement only if multiple attached "
+                "frames inside this same segment clearly show it. If movement is "
+                "uncertain, use a neutral, complete phrase about what is visibly "
+                "present; do not guess. Do not invent a person, appearance, clothing, "
+                "action, object, or scene. Use natural English, 2 to 5 words, at most "
+                "30 characters. The caption must be a complete standalone phrase. "
+                "It must have a different semantic focus from every earlier caption "
+                "and must not repeat or paraphrase them. If the visible evidence "
+                "does not support a distinct description, choose a neutral phrase "
+                "rather than inventing detail. Return the caption only, without "
+                "quotes, labels, or explanation.\n"
+                f"Earlier captions to avoid: {json.dumps(previous_captions)}\n"
+                f"Segment: {start:.2f} to {end:.2f} seconds."
+            )
+            for attempt in range(2):
+                try:
+                    response = client.responses.create(
+                        model=model,
+                        input=_build_frame_grounded_input(prompt, evidence_frames),
+                    )
+                    candidate = _clean_montage_caption(
+                        getattr(response, "output_text", "")
+                    )
+                except Exception:
+                    candidate = ""
+
+                if candidate and not any(
+                    _captions_are_too_similar(candidate, previous)
+                    for previous in previous_captions
+                ):
+                    caption = candidate
+                    break
+
+                prompt += (
+                    "\nThe previous answer was empty or too similar to an earlier "
+                    "caption. Try a genuinely different, evidence-based neutral "
+                    "description. Do not reuse any earlier wording or idea."
+                )
+
+        if not caption:
+            caption = _next_neutral_montage_caption(previous_captions)
+
+        segment["caption"] = caption
+        previous_captions.append(caption)
+
+    return result
+
+
 FRAME_GROUNDING_GUIDANCE = (
     "FRAME-GROUNDED EVIDENCE: inspect the attached original images yourself; do not rely only on the written analysis. Every selected segment's visual_signature and caption must be supported by an attached source frame whose timestamp lies inside that segment. Do not infer movement between still frames. Never invent or substitute a person, appearance, clothing, pose, action, object, camera angle, or scene. If evidence is ambiguous, omit the detail or leave the caption empty. "
 )
@@ -317,9 +407,10 @@ SHOT_DIVERSITY_GUIDANCE = (
     "Lighting changes, tiny crop shifts, clothing details, and timestamp differences alone never count as a distinct shot. "
     "Compare every candidate against every other candidate and keep the strongest varied set, not merely the first acceptable timestamps. "
     "CAPTION DIVERSITY: each caption must identify a different visible detail or action and belong only to its own segment. "
-    "Do not reuse a caption, its key phrase, or a generic slogan across segments; leave a caption empty when no distinct, "
-    "accurate wording is available. Never add captions to compensate for a visually repetitive selection. "
-    "CAPTION COMPLETENESS: every non-empty caption must be a complete standalone phrase with natural grammar. "
+    "Do not reuse a caption, its key phrase, or a generic slogan across segments. If a specific action or movement "
+    "is uncertain, use a neutral, complete phrase about the visible pose or framing instead of guessing. Never add "
+    "captions to compensate for a visually repetitive selection. CAPTION COMPLETENESS: every caption must be a "
+    "complete standalone phrase with natural grammar. "
     "Never end with an unfinished conjunction, preposition, or clause (such as 'and', 'with', 'from', or 'while'). "
     "If a complete phrase cannot fit the 30-character limit, shorten it at a natural phrase boundary or leave it empty. "
 )
@@ -1227,6 +1318,13 @@ def analyze_video(filename):
                         f"supplemental source frames inspected: {supplemental_frames_count}. "
                         "No unverified or repeated footage was added."
                     )
+
+        if edit_segments:
+            # Replace draft plan captions with independently generated captions.
+            # The renderer receives only these frame-grounded, unique captions.
+            edit_segments = _generate_distinct_montage_captions(
+                edit_segments, frames, client
+            )
 
         return {
             "filename": filename,
