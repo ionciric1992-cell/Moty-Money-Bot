@@ -611,6 +611,42 @@ def _combine_long_source_moment_completion(existing_segments, candidate_text,
 
 
 
+def _complete_long_source_moment_anchors(
+    existing_segments, candidate_provider, sampled_times, duration,
+    required_segments=5, attempts_per_moment=3,
+):
+    """Complete a partial long-source plan, retrying rejected candidates safely.
+
+    candidate_provider receives the current validated anchors and the raw
+    rejected proposals for this missing slot. Only candidates accepted by
+    _combine_long_source_moment_completion are added; failure never pads footage.
+    """
+    anchors = list(existing_segments)
+    attempts = 0
+    while len(anchors) < required_segments:
+        rejected_candidates = []
+        accepted = False
+        for _ in range(max(1, attempts_per_moment)):
+            candidate_text = candidate_provider(
+                list(anchors), list(rejected_candidates), len(anchors) + 1
+            )
+            attempts += 1
+            completed_plan = _combine_long_source_moment_completion(
+                anchors, candidate_text, sampled_times, duration
+            )
+            if completed_plan:
+                anchors = json.loads(completed_plan)["segments"]
+                accepted = True
+                break
+            if isinstance(candidate_text, str):
+                rejected_candidates.append(candidate_text[:3000])
+            else:
+                rejected_candidates.append(repr(candidate_text)[:3000])
+        if not accepted:
+            break
+    return anchors, attempts
+
+
 def _parse_edit_plan(
     plan_text, sampled_times, duration, target_min_duration=None,
     maximum_duration=None, minimum_segments=None, minimum_timeline_span=0.55,
@@ -936,28 +972,34 @@ def analyze_video(filename):
                         edit_segments = repaired_result["segments"]
 
 
-            # Long sources require five distinct moments. Complete any
-            # partial validated plan one moment at a time, including plans with
-            # only three accepted moments. Every candidate must pass the same
-            # sampled-frame, non-overlap, and visual-diversity checks.
+            # Long sources require five distinct moments. Keep every validated
+            # anchor and retry rejected candidates before declaring the source
+            # insufficient. The retry budget is bounded to avoid runaway API use.
             if (
                 not edit_segments
                 and duration >= 20
                 and plan_result["status"] == "too_few_moments"
                 and 1 <= len(plan_result.get("validated_segments", [])) < required_segments
             ):
-                anchors = list(plan_result["validated_segments"])
-                while len(anchors) < required_segments:
-                    missing_count = required_segments - len(anchors)
+                def request_completion_candidate(current_anchors, rejected_candidates, next_slot):
                     selected_duration = sum(
-                        item["end"] - item["start"] for item in anchors
+                        item["end"] - item["start"] for item in current_anchors
                     )
+                    missing_count = required_segments - len(current_anchors)
                     minimum_completion_length = min(
                         5.0,
                         max(3.0, (required_minimum - selected_duration) / missing_count),
                     )
+                    rejected_context = (
+                        "Previously rejected proposals (do not repeat their timestamps, "
+                        "intervals, or visual signatures): "
+                        + json.dumps(rejected_candidates[-3:])
+                        if rejected_candidates else
+                        "No candidate has been rejected for this slot yet."
+                    )
                     completion_prompt = (
                         "Return JSON only with exactly ONE additional montage segment. "
+                        f"This is missing slot {next_slot} of {required_segments}. "
                         "It must be grounded in one supplied sampled timestamp outside all "
                         "existing intervals and show a clearly different visible pose, "
                         "body position, action, or framing. Do not repeat an existing moment, "
@@ -965,26 +1007,26 @@ def analyze_video(filename):
                         f"{minimum_completion_length:.2f} to 5.0 seconds, non-overlapping, "
                         "and include a concise visual_signature based on visible evidence. "
                         "Caption may be empty. If no genuinely distinct moment is visible, "
-                        'return {"segments":[]} . '
+                        '{"segments":[]} . '
                         + SHOT_DIVERSITY_GUIDANCE
-                        + f"Existing validated moments: {json.dumps(anchors)}. "
+                        + f"Existing validated moments: {json.dumps(current_anchors)}. "
+                        + rejected_context + " "
                         + f"Source duration: {duration:.2f}s. "
                         + f"Sampled timestamps: {sampled_times}. Visual report: {report}"
                     )
                     completion_response = client.responses.create(
                         model=MODEL, input=completion_prompt
                     )
-                    completion_text = (completion_response.output_text or "").strip()
-                    completed_plan = _combine_long_source_moment_completion(
-                        anchors, completion_text, sampled_times, duration
-                    )
-                    if not completed_plan:
-                        break
-                    anchors = json.loads(completed_plan)["segments"]
+                    return (completion_response.output_text or "").strip()
 
-                # Revalidate the complete set as one plan. If completion stops
-                # early, retain accurate diagnostics but never render a partial
-                # long-source montage.
+                anchors, completion_attempts = _complete_long_source_moment_anchors(
+                    plan_result["validated_segments"],
+                    request_completion_candidate,
+                    sampled_times,
+                    duration,
+                    required_segments=required_segments,
+                    attempts_per_moment=3,
+                )
                 completed_plan = json.dumps({"segments": anchors})
                 completed_result = _validate_edit_plan(
                     completed_plan, sampled_times, duration,
@@ -992,7 +1034,7 @@ def analyze_video(filename):
                     maximum_duration=None,
                     minimum_segments=required_segments,
                     minimum_timeline_span=required_timeline_span,
-                    require_visual_signatures=duration >= 20,
+                    require_visual_signatures=True,
                 )
                 plan_result = completed_result
                 edit_segments = completed_result["segments"]

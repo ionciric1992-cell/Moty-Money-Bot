@@ -1,6 +1,6 @@
 import unittest
 
-from ai_video import SHOT_DIVERSITY_GUIDANCE, _clean_montage_caption, _combine_long_source_moment_completion, _combine_short_source_anchor, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar
+from ai_video import SHOT_DIVERSITY_GUIDANCE, _clean_montage_caption, _combine_long_source_moment_completion, _combine_short_source_anchor, _complete_long_source_moment_anchors, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar
 
 
 class ParseAIEditPlanTests(unittest.TestCase):
@@ -684,6 +684,68 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(len(result["segments"]), 5)
 
 
+
+
+    def test_long_source_completion_retries_rejected_candidates_until_five_distinct_moments(self):
+        anchors = [
+            {"start": 0.5, "end": 3.5, "caption": "Opening stance", "visual_signature": "standing full body arms extended"},
+            {"start": 7.0, "end": 10.0, "caption": "Raised leg", "visual_signature": "one leg lifted beside pole"},
+            {"start": 14.0, "end": 17.0, "caption": "Side rotation", "visual_signature": "torso turned sideways gripping pole"},
+        ]
+        proposals = [
+            # Repeats an already validated visual moment and must be rejected.
+            """{"segments":[{"start":19,"end":22,"caption":"Another stance","visual_signature":"standing full body arms extended"}]}""",
+            # A distinct fourth moment, anchored at the sampled 23-second frame.
+            """{"segments":[{"start":22,"end":25,"caption":"Floor finish","visual_signature":"seated on floor legs extended"}]}""",
+            # Repeats the third anchor and must be rejected on the fifth slot.
+            """{"segments":[{"start":26,"end":29,"caption":"Side turn","visual_signature":"torso turned sideways gripping pole"}]}""",
+            # A distinct fifth moment, anchored at the sampled 29-second frame.
+            """{"segments":[{"start":27,"end":30,"caption":"Close detail","visual_signature":"close view smiling toward camera"}]}""",
+        ]
+        calls = []
+
+        def candidate_provider(current_anchors, rejected_candidates, next_slot):
+            calls.append((len(current_anchors), len(rejected_candidates), next_slot))
+            return proposals.pop(0)
+
+        completed, attempts = _complete_long_source_moment_anchors(
+            anchors, candidate_provider, [1, 8, 15, 20, 23, 29], 32.4,
+            required_segments=5, attempts_per_moment=3,
+        )
+        self.assertEqual(attempts, 4)
+        self.assertEqual(len(completed), 5)
+        self.assertEqual(calls, [
+            (3, 0, 4), (3, 1, 4), (4, 0, 5), (4, 1, 5),
+        ])
+        result = _validate_edit_plan(
+            __import__("json").dumps({"segments": completed}),
+            [1, 8, 15, 20, 23, 29], 32.4,
+            target_min_duration=15.0, minimum_segments=5,
+            minimum_timeline_span=0.55, require_visual_signatures=True,
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(len(result["segments"]), 5)
+
+    def test_long_source_completion_stops_after_bounded_rejected_candidates(self):
+        anchors = [
+            {"start": 0.5, "end": 3.5, "caption": "Opening", "visual_signature": "standing full body arms extended"},
+            {"start": 7.0, "end": 10.0, "caption": "Raised leg", "visual_signature": "one leg lifted beside pole"},
+            {"start": 14.0, "end": 17.0, "caption": "Side turn", "visual_signature": "torso turned sideways gripping pole"},
+        ]
+        repeated = """{"segments":[{"start":22,"end":25,"caption":"Repeat","visual_signature":"standing full body arms extended"}]}"""
+        calls = []
+
+        def candidate_provider(current_anchors, rejected_candidates, next_slot):
+            calls.append(len(rejected_candidates))
+            return repeated
+
+        completed, attempts = _complete_long_source_moment_anchors(
+            anchors, candidate_provider, [1, 8, 15, 23], 32.4,
+            required_segments=5, attempts_per_moment=3,
+        )
+        self.assertEqual(attempts, 3)
+        self.assertEqual(calls, [0, 1, 2])
+        self.assertEqual(len(completed), 3)
 
 
 if __name__ == "__main__":
