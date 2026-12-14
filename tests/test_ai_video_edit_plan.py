@@ -319,9 +319,11 @@ class ParseAIEditPlanTests(unittest.TestCase):
             maximum_duration=12.35 * 0.70,
             minimum_segments=2,
             minimum_timeline_span=0.35,
+            transition_duration=0.20,
         )
         self.assertEqual(result["status"], "ready")
-        self.assertAlmostEqual(result["diagnostics"]["selected_duration_seconds"], 7.41, places=2)
+        selected = result["diagnostics"]["selected_duration_seconds"]
+        self.assertAlmostEqual(selected - 0.20, 12.35 * 0.60, places=2)
         self.assertLessEqual(result["segments"][0]["end"], result["segments"][1]["start"])
         self.assertTrue(all(item["start"] >= 0 and item["end"] <= 12.35 for item in result["segments"]))
 
@@ -361,6 +363,7 @@ class ParseAIEditPlanTests(unittest.TestCase):
             maximum_duration=12.35 * 0.70,
             minimum_segments=2,
             minimum_timeline_span=0.35,
+            transition_duration=0.20,
         )
         self.assertEqual(validated["status"], "ready")
         self.assertEqual(len(validated["segments"]), 2)
@@ -435,10 +438,12 @@ class ParseAIEditPlanTests(unittest.TestCase):
             maximum_duration=12.35 * 0.70,
             minimum_segments=2,
             minimum_timeline_span=0.35,
+            transition_duration=0.20,
         )
         self.assertEqual(result["status"], "ready")
         self.assertEqual(len(result["segments"]), 3)
-        self.assertGreaterEqual(result["diagnostics"]["coverage_percent"], 60.0)
+        selected = result["diagnostics"]["selected_duration_seconds"]
+        self.assertGreaterEqual(selected - 0.40, 12.35 * 0.60)
         self.assertTrue(all(
             result["segments"][i - 1]["end"] <= result["segments"][i]["start"]
             for i in range(1, len(result["segments"]))
