@@ -6,10 +6,39 @@ from ai_video import SHOT_DIVERSITY_GUIDANCE, _clean_montage_caption, _combine_l
 
 
 class ParseAIEditPlanTests(unittest.TestCase):
+    def test_caption_cleanup_removes_unfinished_trailing_connectors(self):
+        self.assertEqual(
+            _clean_montage_caption("Elegant knee lift while"),
+            "Elegant knee lift",
+        )
+        self.assertEqual(
+            _clean_montage_caption("Focused grip and posture from"),
+            "Focused grip and posture",
+        )
+        self.assertEqual(_clean_montage_caption("While the dancer turns"), "")
+
+    def test_plan_validation_cleans_incomplete_captions_without_changing_source_ranges(self):
+        plan = """{"segments": [
+            {"start": 1, "end": 4, "caption": "Elegant knee lift while",
+             "visual_signature": "standing full body knee lifted"},
+            {"start": 7, "end": 10, "caption": "Floor pose",
+             "visual_signature": "seated floor pose legs extended"}
+        ]}"""
+        result = _validate_edit_plan(
+            plan, [2, 8], 12,
+            minimum_segments=2, minimum_timeline_span=0.35,
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["segments"][0]["caption"], "Elegant knee lift")
+        self.assertEqual(
+            [(item["start"], item["end"]) for item in result["segments"]],
+            [(1.0, 4.0), (7.0, 10.0)],
+        )
+
     def test_caption_truncation_keeps_complete_words(self):
         self.assertEqual(
             _clean_montage_caption("Graceful balance with lifted leg", limit=25),
-            "Graceful balance with",
+            "Graceful balance",
         )
 
     def test_long_source_filters_repetitive_and_unverified_visual_moments(self):
@@ -51,6 +80,8 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertIn("one fixed camera scale", SHOT_DIVERSITY_GUIDANCE)
         self.assertIn("Do not reuse a caption", SHOT_DIVERSITY_GUIDANCE)
         self.assertIn("leave a caption empty", SHOT_DIVERSITY_GUIDANCE)
+        self.assertIn("complete standalone phrase", SHOT_DIVERSITY_GUIDANCE)
+        self.assertIn("unfinished conjunction, preposition, or clause", SHOT_DIVERSITY_GUIDANCE)
 
     def test_keeps_more_segments_for_long_source(self):
         plan = """{"segments": [
