@@ -1,6 +1,6 @@
 import unittest
 
-from ai_video import _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan
+from ai_video import _combine_short_source_anchor, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan
 
 
 class ParseAIEditPlanTests(unittest.TestCase):
@@ -336,6 +336,67 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertIsNone(repaired)
 
 
+
+
+    def test_combines_one_valid_anchor_with_a_distinct_sampled_moment(self):
+        anchor = {
+            "start": 0.5, "end": 2.0, "caption": "Opening look",
+            "visual_signature": "standing full body outfit",
+        }
+        candidate = """{"segments": [
+            {"start": 9.0, "end": 10.5, "caption": "Final detail",
+             "visual_signature": "close-up face with sunglasses"}
+        ]}"""
+        combined = _combine_short_source_anchor(
+            anchor, candidate, [1, 5, 10], 12.35
+        )
+        self.assertIsNotNone(combined)
+        result = _expand_short_source_segments(
+            combined, [1, 5, 10], 12.35, 12.35 * 0.60, 12.35 * 0.70
+        )
+        self.assertIsNotNone(result)
+        validated = _validate_edit_plan(
+            result, [1, 5, 10], 12.35,
+            target_min_duration=12.35 * 0.60,
+            maximum_duration=12.35 * 0.70,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+        )
+        self.assertEqual(validated["status"], "ready")
+        self.assertEqual(len(validated["segments"]), 2)
+
+    def test_does_not_combine_repeated_visual_anchor(self):
+        anchor = {
+            "start": 0.5, "end": 2.0, "caption": "Opening look",
+            "visual_signature": "person standing in black outfit",
+        }
+        candidate = """{"segments": [
+            {"start": 9.0, "end": 10.5, "caption": "Final look",
+             "visual_signature": "person standing in black outfit"}
+        ]}"""
+        self.assertIsNone(
+            _combine_short_source_anchor(anchor, candidate, [1, 10], 12.35)
+        )
+
+    def test_does_not_combine_unanchored_or_overlapping_candidate(self):
+        anchor = {
+            "start": 0.5, "end": 3.0, "caption": "Opening look",
+            "visual_signature": "standing full body outfit",
+        }
+        unanchored = """{"segments": [
+            {"start": 8.0, "end": 9.5, "caption": "Detail",
+             "visual_signature": "close-up face and sunglasses"}
+        ]}"""
+        overlapping = """{"segments": [
+            {"start": 2.5, "end": 4.0, "caption": "Detail",
+             "visual_signature": "close-up face and sunglasses"}
+        ]}"""
+        self.assertIsNone(
+            _combine_short_source_anchor(anchor, unanchored, [1, 10], 12.35)
+        )
+        self.assertIsNone(
+            _combine_short_source_anchor(anchor, overlapping, [1, 3], 12.35)
+        )
 
 
 if __name__ == "__main__":
