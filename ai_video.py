@@ -365,6 +365,59 @@ def _expand_short_source_segments(plan_text, sampled_times, duration,
 
     return json.dumps({"segments": expanded})
 
+
+def _combine_short_source_anchor(anchor, candidate_text, sampled_times, duration):
+    """Combine one validated moment with one separately proposed distinct anchor."""
+    try:
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", candidate_text.strip(), flags=re.I)
+        payload = json.loads(cleaned)
+    except (AttributeError, TypeError, json.JSONDecodeError):
+        return None
+
+    proposed = payload.get("segments") if isinstance(payload, dict) else None
+    if not isinstance(proposed, list) or len(proposed) != 1:
+        return None
+    item = proposed[0]
+    if not isinstance(anchor, dict) or not isinstance(item, dict):
+        return None
+    try:
+        start, end = float(item["start"]), float(item["end"])
+        anchor_start, anchor_end = float(anchor["start"]), float(anchor["end"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (0 <= start < end <= duration and 1.5 <= end - start <= 5.0):
+        return None
+    if not any(start <= stamp <= end for stamp in sampled_times):
+        return None
+    signature = re.sub(r"[\\r\\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
+    anchor_signature = re.sub(
+        r"[\\r\\n]+", " ", str(anchor.get("visual_signature", ""))
+    ).strip()[:100]
+    if not signature or not anchor_signature:
+        return None
+    if _visual_signatures_are_similar(signature, anchor_signature):
+        return None
+    if start < anchor_end and anchor_start < end:
+        return None
+
+    caption = re.sub(r"[\\r\\n]+", " ", str(item.get("caption", ""))).strip()[:30]
+    combined = [
+        {
+            "start": round(anchor_start, 3),
+            "end": round(anchor_end, 3),
+            "caption": str(anchor.get("caption", ""))[:30],
+            "visual_signature": anchor_signature,
+        },
+        {
+            "start": round(start, 3),
+            "end": round(end, 3),
+            "caption": caption,
+            "visual_signature": signature,
+        },
+    ]
+    combined.sort(key=lambda segment: segment["start"])
+    return json.dumps({"segments": combined})
+
 def _parse_edit_plan(
     plan_text, sampled_times, duration, target_min_duration=None,
     maximum_duration=None, minimum_segments=None, minimum_timeline_span=0.55,
@@ -590,9 +643,56 @@ def analyze_video(filename):
             )
             edit_segments = plan_result["segments"]
 
-            # A short source may contain enough adjacent footage even when the
-            # model under-allocates its two valid moments. Expand only those
-            # same anchored moments; never duplicate or overlap source footage.
+            # If the retry found only one valid anchor, ask for exactly one
+            # additional sampled-frame-anchored moment. Never invent a second
+            # moment or reuse the first one to satisfy the two-moment gate.
+            if (
+                not edit_segments
+                and duration < 20
+                and plan_result["status"] == "too_few_moments"
+                and len(plan_result.get("segments", [])) == 1
+            ):
+                anchor = plan_result["segments"][0]
+                completion_prompt = (
+                    "Return JSON only with exactly ONE additional montage segment. "
+                    "Use only a supplied sampled timestamp that is outside the existing "
+                    "selected interval and visually distinct from it. Do not repeat the "
+                    "existing moment, invent motion, or choose an unsampled time. "
+                    "The new segment must be 1.5 to 5.0 seconds, chronological relative "
+                    "to the existing segment, non-overlapping, and include a concise "
+                    "visual_signature grounded in its sampled frame. Caption may be empty. "
+                    "If no genuinely distinct moment is visible, return "
+                    "{\\"segments\\":[]} . "
+                    f"Existing validated moment: {json.dumps(anchor)}. "
+                    f"Source duration: {duration:.2f}s. Sampled timestamps: {sampled_times}. "
+                    f"Visual report: {report}"
+                )
+                completion_response = client.responses.create(
+                    model=MODEL, input=completion_prompt
+                )
+                completion_text = (completion_response.output_text or "").strip()
+                combined_plan = _combine_short_source_anchor(
+                    anchor, completion_text, sampled_times, duration
+                )
+                if combined_plan:
+                    repaired_plan = _expand_short_source_segments(
+                        combined_plan, sampled_times, duration,
+                        target_min, target_max,
+                    )
+                    if repaired_plan:
+                        repaired_result = _validate_edit_plan(
+                            repaired_plan, sampled_times, duration,
+                            target_min_duration=required_minimum,
+                            maximum_duration=target_max,
+                            minimum_segments=required_segments,
+                            minimum_timeline_span=required_timeline_span,
+                        )
+                        if repaired_result["status"] == "ready":
+                            plan_result = repaired_result
+                            edit_segments = repaired_result["segments"]
+
+            # If two distinct anchors already exist but are under-allocated,
+            # expand only into adjacent, unused source footage.
             if (
                 not edit_segments
                 and duration < 20
