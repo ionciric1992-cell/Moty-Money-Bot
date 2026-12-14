@@ -2,10 +2,110 @@ import unittest
 import tempfile
 from pathlib import Path
 
-from ai_video import SHOT_DIVERSITY_GUIDANCE, _clean_montage_caption, _combine_long_source_moment_completion, _combine_short_source_anchor, _complete_long_source_moment_anchors, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar, _build_frame_grounded_input, FRAME_GROUNDING_GUIDANCE
+from ai_video import SHOT_DIVERSITY_GUIDANCE, _clean_montage_caption, _combine_long_source_moment_completion, _combine_short_source_anchor, _complete_long_source_moment_anchors, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar, _build_frame_grounded_input, _generate_distinct_montage_captions, FRAME_GROUNDING_GUIDANCE
 
 
 class ParseAIEditPlanTests(unittest.TestCase):
+
+    def test_generates_one_distinct_caption_from_frames_inside_each_moment(self):
+        from types import SimpleNamespace
+
+        class FakeResponses:
+            def __init__(self):
+                self.outputs = [
+                    "Standing pose",
+                    "Side-facing view",
+                    "Floor position",
+                    "Close-up detail",
+                    "Seated posture",
+                ]
+                self.inputs = []
+
+            def create(self, **kwargs):
+                self.inputs.append(kwargs["input"])
+                return SimpleNamespace(output_text=self.outputs.pop(0))
+
+        class FakeClient:
+            def __init__(self):
+                self.responses = FakeResponses()
+
+        with tempfile.TemporaryDirectory() as directory:
+            paths = []
+            frames = []
+            for index in range(5):
+                path = Path(directory) / f"frame_{index}.jpg"
+                path.write_bytes(b"verified source frame")
+                paths.append(path)
+                frames.append((path, float(index * 5 + 2)))
+
+            segments = [
+                {"start": float(index * 5), "end": float(index * 5 + 4), "caption": "Draft"}
+                for index in range(5)
+            ]
+            client = FakeClient()
+            result = _generate_distinct_montage_captions(segments, frames, client)
+
+        captions = [item["caption"] for item in result]
+        self.assertEqual(captions, [
+            "Standing pose", "Side-facing view", "Floor position",
+            "Close-up detail", "Seated posture",
+        ])
+        self.assertEqual(len(captions), len(set(captions)))
+        self.assertEqual(len(client.responses.inputs), 5)
+        for index, request in enumerate(client.responses.inputs):
+            text_parts = [
+                part.get("text", "")
+                for part in request[0]["content"]
+                if part.get("type") == "input_text"
+            ]
+            self.assertTrue(any(
+                f"Actual source frame at {index * 5 + 2:.2f} seconds" in part
+                for part in text_parts
+            ))
+
+    def test_duplicate_caption_is_retried_then_replaced_with_neutral_complete_phrase(self):
+        from types import SimpleNamespace
+
+        class FakeResponses:
+            def __init__(self):
+                self.outputs = [
+                    "A visible pose",
+                    "A visible pose",
+                    "A visible pose",
+                    "A visible pose",
+                ]
+                self.calls = 0
+
+            def create(self, **kwargs):
+                self.calls += 1
+                return SimpleNamespace(output_text=self.outputs.pop(0))
+
+        class FakeClient:
+            def __init__(self):
+                self.responses = FakeResponses()
+
+        with tempfile.TemporaryDirectory() as directory:
+            first = Path(directory) / "first.jpg"
+            second = Path(directory) / "second.jpg"
+            first.write_bytes(b"first verified frame")
+            second.write_bytes(b"second verified frame")
+            client = FakeClient()
+            result = _generate_distinct_montage_captions(
+                [
+                    {"start": 0, "end": 3, "caption": "Draft one"},
+                    {"start": 4, "end": 7, "caption": "Draft two"},
+                ],
+                [(first, 1.0), (second, 5.0)],
+                client,
+            )
+
+        captions = [item["caption"] for item in result]
+        self.assertEqual(captions[0], "A visible pose")
+        self.assertEqual(captions[1], "A clear view")
+        self.assertNotEqual(captions[0].casefold(), captions[1].casefold())
+        self.assertTrue(all(captions))
+        self.assertEqual(client.responses.calls, 4)
+
     def test_caption_cleanup_removes_unfinished_trailing_connectors(self):
         self.assertEqual(
             _clean_montage_caption("Elegant knee lift while"),
