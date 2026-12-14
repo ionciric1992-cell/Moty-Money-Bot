@@ -389,9 +389,9 @@ def _combine_short_source_anchor(anchor, candidate_text, sampled_times, duration
         return None
     if not any(start <= stamp <= end for stamp in sampled_times):
         return None
-    signature = re.sub(r"[\\r\\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
+    signature = re.sub(r"[\r\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
     anchor_signature = re.sub(
-        r"[\\r\\n]+", " ", str(anchor.get("visual_signature", ""))
+        r"[\r\n]+", " ", str(anchor.get("visual_signature", ""))
     ).strip()[:100]
     if not signature or not anchor_signature:
         return None
@@ -400,7 +400,7 @@ def _combine_short_source_anchor(anchor, candidate_text, sampled_times, duration
     if start < anchor_end and anchor_start < end:
         return None
 
-    caption = re.sub(r"[\\r\\n]+", " ", str(item.get("caption", ""))).strip()[:30]
+    caption = re.sub(r"[\r\n]+", " ", str(item.get("caption", ""))).strip()[:30]
     combined = [
         {
             "start": round(anchor_start, 3),
