@@ -63,13 +63,12 @@ class ParseAIEditPlanTests(unittest.TestCase):
                 for part in text_parts
             ))
 
-    def test_duplicate_caption_is_retried_then_replaced_with_neutral_complete_phrase(self):
+    def test_duplicate_caption_is_retried_then_left_empty_instead_of_generic_fallback(self):
         from types import SimpleNamespace
 
         class FakeResponses:
             def __init__(self):
                 self.outputs = [
-                    "A visible pose",
                     "A visible pose",
                     "A visible pose",
                     "A visible pose",
@@ -101,10 +100,33 @@ class ParseAIEditPlanTests(unittest.TestCase):
 
         captions = [item["caption"] for item in result]
         self.assertEqual(captions[0], "A visible pose")
-        self.assertEqual(captions[1], "A clear view")
-        self.assertNotEqual(captions[0].casefold(), captions[1].casefold())
-        self.assertTrue(all(captions))
+        self.assertEqual(captions[1], "")
         self.assertEqual(client.responses.calls, 3)
+
+    def test_caption_prompt_prioritizes_pose_and_rejects_generic_fallbacks(self):
+        from types import SimpleNamespace
+
+        class FakeResponses:
+            def __init__(self):
+                self.prompts = []
+
+            def create(self, **kwargs):
+                self.prompts.append(kwargs["input"])
+                return SimpleNamespace(output_text="")
+
+        class FakeClient:
+            def __init__(self):
+                self.responses = FakeResponses()
+
+        with tempfile.TemporaryDirectory() as directory:
+            frame = Path(directory) / "frame.jpg"
+            frame.write_bytes(b"verified source frame")
+            _generate_distinct_montage_captions(
+                [{"start": 0, "end": 3, "caption": "Draft"}],
+                [(frame, 1.0)],
+                FakeClient(),
+            )
+
 
     def test_caption_cleanup_removes_unfinished_trailing_connectors(self):
         self.assertEqual(
