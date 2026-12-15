@@ -121,12 +121,24 @@ class ParseAIEditPlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             frame = Path(directory) / "frame.jpg"
             frame.write_bytes(b"verified source frame")
-            _generate_distinct_montage_captions(
+            client = FakeClient()
+            result = _generate_distinct_montage_captions(
                 [{"start": 0, "end": 3, "caption": "Draft"}],
                 [(frame, 1.0)],
-                FakeClient(),
+                client,
             )
 
+        self.assertEqual(result[0]["caption"], "")
+        self.assertEqual(client.responses.calls if hasattr(client.responses, "calls") else len(client.responses.prompts), 2)
+        prompt_text = " ".join(
+            part.get("text", "")
+            for request in client.responses.prompts
+            for part in request[0]["content"]
+            if part.get("type") == "input_text"
+        )
+        self.assertIn("PRIORITY", prompt_text)
+        self.assertIn("body position", prompt_text)
+        self.assertIn("A clear view", prompt_text)
 
     def test_caption_cleanup_removes_unfinished_trailing_connectors(self):
         self.assertEqual(
