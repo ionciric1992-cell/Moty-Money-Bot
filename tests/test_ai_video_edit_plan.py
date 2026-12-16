@@ -190,6 +190,36 @@ class ParseAIEditPlanTests(unittest.TestCase):
             "Graceful balance",
         )
 
+    def test_zero_accepted_moments_reports_each_rejection_reason(self):
+        plan = """{"segments": [
+            {"start": 1, "end": 4, "caption": "No signature"},
+            {"start": 7, "end": 10, "caption": "No sampled frame",
+             "visual_signature": "seated on floor legs extended"},
+            {"start": 12, "end": 20, "caption": "Too long",
+             "visual_signature": "standing full body arms raised"},
+            {"start": 25, "end": 28, "caption": "Outside source",
+             "visual_signature": "side-facing pose"}
+        ]}"""
+        result = _validate_edit_plan(
+            plan, [2, 8, 14, 20], 32,
+            target_min_duration=15.0, minimum_segments=5,
+            minimum_timeline_span=0.55, require_visual_signatures=True,
+        )
+        self.assertEqual(result["status"], "invalid_ai_response")
+        self.assertEqual(result["diagnostics"]["proposed_moments"], 4)
+        self.assertEqual(result["diagnostics"]["accepted_moments"], 0)
+        self.assertEqual(result["diagnostics"]["rejected_candidate_counts"], {
+            "missing_visual_signature": 1,
+            "no_sampled_frame_inside_segment": 1,
+            "outside_source_or_invalid_duration": 2,
+        })
+        self.assertIn("All 4 proposed moments were rejected", result["diagnostics"]["failure_reason"])
+
+    def test_invalid_json_has_specific_failure_reason(self):
+        result = _validate_edit_plan("not json", [2, 8], 12, minimum_segments=2)
+        self.assertEqual(result["status"], "invalid_ai_response")
+        self.assertEqual(result["diagnostics"]["failure_reason"], "AI response was not valid JSON.")
+
     def test_long_source_filters_repetitive_and_unverified_visual_moments(self):
         plan = """{"segments": [
             {"start": 1, "end": 4, "caption": "Opening", "visual_signature": "standing at pole with arms raised"},
