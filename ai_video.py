@@ -487,18 +487,19 @@ def _visual_signatures_are_similar(first, second):
 
 def _edit_plan_result(status, segments, duration, target_min_duration=None,
                        maximum_duration=None, minimum_segments=None,
-                       minimum_timeline_span=0.55):
-    """Return a stable failure status plus measurable selection diagnostics."""
+                       minimum_timeline_span=0.55, failure_reason="",
+                       rejected_candidate_counts=None, proposed_moments=0):
+    """Return stable status and measurable selection/rejection diagnostics."""
     selected = sum(item["end"] - item["start"] for item in segments)
     midpoints = [(item["start"] + item["end"]) / 2 for item in segments]
     timeline_span = midpoints[-1] - midpoints[0] if len(midpoints) > 1 else 0.0
     required_segments = minimum_segments if minimum_segments is not None else (5 if duration >= 20 else 2)
     required_duration = target_min_duration if target_min_duration is not None else 0.0
+    if not failure_reason and status == "too_few_moments":
+        failure_reason = f"Only {len(segments)} of {required_segments} distinct moments passed validation."
     return {
         "status": status,
         "segments": segments if status == "ready" else [],
-        # Keep validated anchors available for a constrained completion retry;
-        # rejected plans still expose no renderable segments to callers.
         "validated_segments": segments,
         "diagnostics": {
             "source_duration_seconds": round(duration, 2),
@@ -508,12 +509,11 @@ def _edit_plan_result(status, segments, duration, target_min_duration=None,
             "maximum_duration_seconds": round(maximum_duration, 2) if maximum_duration is not None else None,
             "accepted_moments": len(segments),
             "required_moments": required_segments,
+            "proposed_moments": proposed_moments,
+            "rejected_candidate_counts": rejected_candidate_counts or {},
             "timeline_span_seconds": round(timeline_span, 2),
             "required_timeline_span_seconds": round(duration * minimum_timeline_span, 2),
-            "failure_reason": (
-                f"Only {len(segments)} of {required_segments} distinct moments passed validation."
-                if status == "too_few_moments" else ""
-            ),
+            "failure_reason": failure_reason,
         },
     }
 
@@ -525,44 +525,61 @@ def _validate_edit_plan(
 ):
     """Validate AI plan, accounting for overlap consumed by crossfades."""
     try:
-        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text.strip(), flags=re.I)
+        cleaned = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", plan_text.strip(), flags=re.I)
         payload = json.loads(cleaned)
     except (AttributeError, TypeError, json.JSONDecodeError):
-        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, minimum_segments, minimum_timeline_span)
+        return _edit_plan_result(
+            "invalid_ai_response", [], duration, target_min_duration,
+            maximum_duration, minimum_segments, minimum_timeline_span,
+            failure_reason="AI response was not valid JSON.",
+        )
 
     proposed = payload.get("segments") if isinstance(payload, dict) else None
     if not isinstance(proposed, list):
-        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, minimum_segments, minimum_timeline_span)
+        return _edit_plan_result(
+            "invalid_ai_response", [], duration, target_min_duration,
+            maximum_duration, minimum_segments, minimum_timeline_span,
+            failure_reason="AI response did not contain a segments list.",
+        )
 
     minimum = 3.0 if duration >= 20 else 1.5
     required = minimum_segments if minimum_segments is not None else (5 if duration >= 20 else 2)
     accepted = []
     signatures = []
-    for item in proposed[:7]:
+    rejected = {}
+
+    def reject(reason):
+        rejected[reason] = rejected.get(reason, 0) + 1
+
+    considered = proposed[:7]
+    for item in considered:
         if not isinstance(item, dict):
+            reject("not_an_object")
             continue
         try:
             start, end = float(item["start"]), float(item["end"])
         except (KeyError, TypeError, ValueError):
+            reject("missing_or_invalid_timestamps")
             continue
         if not (0 <= start < end <= duration and minimum <= end - start <= 5.0):
+            reject("outside_source_or_invalid_duration")
             continue
         if not any(start <= stamp <= end for stamp in sampled_times):
+            reject("no_sampled_frame_inside_segment")
             continue
         if accepted and start < accepted[-1]["end"]:
+            reject("overlaps_previous_segment")
             continue
 
         signature = re.sub(r"[\r\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
-        if require_visual_signatures and not signature:
+        if (require_visual_signatures or duration < 20) and not signature:
+            reject("missing_visual_signature")
             continue
-        # Long-source plans must not spend one of their required slots on a
-        # pose/framing signature that duplicates an already accepted moment.
         if duration >= 20 and signature and any(
             _visual_signatures_are_similar(signature, prior)
             for prior in signatures if prior
         ):
-            continue
-        if duration < 20 and not signature:
+            reject("duplicate_visual_signature")
             continue
         caption = _clean_montage_caption(item.get("caption", ""))
         if caption and any(_captions_are_too_similar(caption, x["caption"]) for x in accepted if x["caption"]):
@@ -574,21 +591,32 @@ def _validate_edit_plan(
         signatures.append(signature)
 
     if not accepted:
-        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
+        summary = ", ".join(f"{key}: {value}" for key, value in sorted(rejected.items())) or "no candidate segments supplied"
+        return _edit_plan_result(
+            "invalid_ai_response", [], duration, target_min_duration,
+            maximum_duration, required, minimum_timeline_span,
+            failure_reason=f"All {len(considered)} proposed moments were rejected ({summary}).",
+            rejected_candidate_counts=rejected, proposed_moments=len(proposed),
+        )
 
     if len(accepted) < required:
-        return _edit_plan_result("too_few_moments", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
+        summary = ", ".join(f"{key}: {value}" for key, value in sorted(rejected.items()))
+        reason = f"Only {len(accepted)} of {required} distinct moments passed validation."
+        if summary:
+            reason += f" Rejected candidates: {summary}."
+        return _edit_plan_result(
+            "too_few_moments", accepted, duration, target_min_duration,
+            maximum_duration, required, minimum_timeline_span,
+            failure_reason=reason, rejected_candidate_counts=rejected,
+            proposed_moments=len(proposed),
+        )
 
-    # This visual-similarity gate is intentionally separate from duration and timeline checks.
     if duration < 20:
         for index, signature in enumerate(signatures):
             if any(_visual_signatures_are_similar(signature, prior) for prior in signatures[:index]):
                 return _edit_plan_result("repetitive_visual_moments", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     total = sum(x["end"] - x["start"] for x in accepted)
-    # FFmpeg crossfades consume overlap from the concatenated source clips.
-    # Require enough source footage to keep the final rendered video inside
-    # the requested duration range after every transition is applied.
     transition_overlap = max(0, len(accepted) - 1) * max(0.0, transition_duration)
     required_selected_duration = (
         target_min_duration + transition_overlap
@@ -610,7 +638,6 @@ def _validate_edit_plan(
     for item in accepted:
         item.pop("visual_signature", None)
     return _edit_plan_result("ready", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
-
 
 
 def _expand_short_source_segments(plan_text, sampled_times, duration,
