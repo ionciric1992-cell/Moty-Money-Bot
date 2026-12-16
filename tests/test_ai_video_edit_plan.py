@@ -201,7 +201,7 @@ class ParseAIEditPlanTests(unittest.TestCase):
              "visual_signature": "side-facing pose"}
         ]}"""
         result = _validate_edit_plan(
-            plan, [2, 8, 14, 20], 32,
+            plan, [2, 11, 14, 20], 24,
             target_min_duration=15.0, minimum_segments=5,
             minimum_timeline_span=0.55, require_visual_signatures=True,
         )
