@@ -1,5 +1,6 @@
 import os
 import re
+import logging
 import base64
 import difflib
 import json
@@ -11,6 +12,8 @@ from pathlib import Path
 
 from openai import OpenAI
 
+
+logger = logging.getLogger(__name__)
 
 UPLOAD_DIR = Path("/data/uploads")
 MODEL = os.getenv("OPENAI_VISION_MODEL", "gpt-4.1-mini")
@@ -340,23 +343,29 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
 
         if evidence_frames:
             prompt = (
-                "Write exactly ONE short on-screen caption for this one montage "
-                "segment. Inspect only the attached original source frames whose "
-                "timestamps fall inside this segment. Describe a directly visible "
-                "static pose, framing, or object detail. Do not infer movement from "
-                "a single still frame. Name a movement only if multiple attached "
-                "frames inside this same segment clearly show it. If movement is "
-                "uncertain, use a neutral, complete phrase about what is visibly "
-                "present; do not guess. Do not invent a person, appearance, clothing, "
-                "action, object, or scene. Use natural English, 2 to 5 words, at most "
-                "30 characters. The caption must be a complete standalone phrase. "
-                "It must have a different semantic focus from every earlier caption "
-                "and must not repeat or paraphrase them. If the visible evidence "
-                "does not support a distinct description, choose a neutral phrase "
-                "rather than inventing detail. Return the caption only, without "
-                "quotes, labels, or explanation.\n"
+                "Write exactly ONE short, complete on-screen caption for this "
+                "montage segment. Inspect every attached original source frame "
+                "whose timestamp falls inside this segment, in chronological order. "
+                "PRIORITY: describe the creator's clearly visible body position, "
+                "pose, or specific action. Do not default to clothing, appearance, "
+                "the room, the pole, or generic camera descriptions when a distinct "
+                "pose is visible. Name a movement only when the sequence of attached "
+                "frames inside this segment clearly demonstrates that movement; "
+                "never infer motion from one still frame. If movement is uncertain, "
+                "describe the visible pose in a neutral but specific complete phrase "
+                "(for example, 'Seated floor pose' or 'Standing side pose'). "
+                "Do not invent a person, appearance, clothing, action, object, or "
+                "scene. Use natural English, 2 to 6 words, at most 48 characters. "
+                "The caption must be a grammatically complete standalone phrase, "
+                "not an unfinished clause or awkward fragment. Give it a distinct "
+                "visual focus from every earlier caption; do not repeat or paraphrase "
+                "them. If no distinct detail is supported by the frames, return an "
+                "empty string rather than a generic slogan such as 'A clear view' "
+                "or 'A visible pose'. Return the caption only, without quotes, "
+                "labels, or explanation.\n"
                 f"Earlier captions to avoid: {json.dumps(previous_captions)}\n"
-                f"Segment: {start:.2f} to {end:.2f} seconds."
+                f"Segment: {start:.2f} to {end:.2f} seconds.\n"
+                f"Evidence frame timestamps: {[round(float(ts), 2) for _, ts in evidence_frames]}."
             )
             for attempt in range(2):
                 try:
@@ -364,30 +373,61 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                         model=model,
                         input=_build_frame_grounded_input(prompt, evidence_frames),
                     )
-                    candidate = _clean_montage_caption(
-                        getattr(response, "output_text", "")
-                    )
-                except Exception:
+                    raw_candidate = str(getattr(response, "output_text", "") or "").strip()
+                    candidate = _clean_montage_caption(raw_candidate, limit=48)
+                    rejection_reason = ""
+                except Exception as exc:
+                    raw_candidate = ""
                     candidate = ""
+                    rejection_reason = f"model_error:{type(exc).__name__}"
 
-                if candidate and not any(
+                if not rejection_reason and not candidate:
+                    rejection_reason = "empty_or_invalid_caption"
+                elif candidate and any(
                     _captions_are_too_similar(candidate, previous)
                     for previous in previous_captions
                 ):
+                    rejection_reason = "duplicate_or_semantically_similar"
+                elif candidate:
                     caption = candidate
+
+                logger.info(
+                    "montage_caption segment=%s start=%.2f end=%.2f "
+                    "attempt=%s evidence_timestamps=%s raw=%r cleaned=%r "
+                    "accepted=%s rejection_reason=%s",
+                    len(previous_captions) + 1,
+                    start,
+                    end,
+                    attempt + 1,
+                    [round(float(ts), 2) for _, ts in evidence_frames],
+                    raw_candidate[:160],
+                    candidate[:160],
+                    bool(caption),
+                    rejection_reason or None,
+                )
+                if caption:
                     break
 
                 prompt += (
-                    "\nThe previous answer was empty or too similar to an earlier "
-                    "caption. Try a genuinely different, evidence-based neutral "
-                    "description. Do not reuse any earlier wording or idea."
+                    "\nThe previous answer was rejected because it was empty, "
+                    "incomplete, or too similar to an earlier caption. Reinspect "
+                    "the supplied frames and provide a different, specific, "
+                    "grammatically complete description of the visible pose. "
+                    "If the evidence cannot support one, return an empty string."
                 )
 
         if not caption:
-            caption = _next_neutral_montage_caption(previous_captions)
+            logger.warning(
+                "montage_caption segment=%s start=%.2f end=%.2f "
+                "accepted=false fallback=empty_caption reason=no_valid_distinct_caption",
+                len(previous_captions) + 1,
+                start,
+                end,
+            )
 
         segment["caption"] = caption
-        previous_captions.append(caption)
+        if caption:
+            previous_captions.append(caption)
 
     return result
 
