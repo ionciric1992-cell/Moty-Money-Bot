@@ -155,7 +155,10 @@ class ParseAIEditPlanTests(unittest.TestCase):
             "Woman sitting on floor",
         )
         self.assertEqual(
-            _clean_montage_caption("Seated with one leg extended vertically against"),
+            _clean_montage_caption(
+                "Seated with one leg extended vertically against",
+                limit=48,
+            ),
             "Seated with one leg extended vertically",
         )
         self.assertEqual(
