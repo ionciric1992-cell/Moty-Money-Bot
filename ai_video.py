@@ -251,7 +251,8 @@ _CAPTION_DANGLING_ENDINGS = {
     "a", "an", "the", "and", "or", "but", "to", "of", "for",
     "with", "from", "while", "as", "at", "in", "on", "by",
     "into", "during", "after", "before", "through", "around", "near",
-    "over", "under", "because",
+    "over", "under", "because", "against", "beside", "onto", "off",
+    "along", "across", "above", "below", "within", "without", "about",
 }
 _CAPTION_DANGLING_STARTS = {"and", "or", "but", "while", "because", "although"}
 
