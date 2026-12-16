@@ -154,6 +154,14 @@ class ParseAIEditPlanTests(unittest.TestCase):
             _clean_montage_caption("Woman sitting on floor near"),
             "Woman sitting on floor",
         )
+        self.assertEqual(
+            _clean_montage_caption("Seated with one leg extended vertically against"),
+            "Seated with one leg extended vertically",
+        )
+        self.assertEqual(
+            _clean_montage_caption("One leg extended beside"),
+            "One leg extended",
+        )
 
     def test_plan_validation_cleans_incomplete_captions_without_changing_source_ranges(self):
         plan = """{"segments": [
