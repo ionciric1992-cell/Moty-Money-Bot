@@ -487,18 +487,19 @@ def _visual_signatures_are_similar(first, second):
 
 def _edit_plan_result(status, segments, duration, target_min_duration=None,
                        maximum_duration=None, minimum_segments=None,
-                       minimum_timeline_span=0.55):
-    """Return a stable failure status plus measurable selection diagnostics."""
+                       minimum_timeline_span=0.55, failure_reason="",
+                       rejected_candidate_counts=None, proposed_moments=0):
+    """Return stable status and measurable selection/rejection diagnostics."""
     selected = sum(item["end"] - item["start"] for item in segments)
     midpoints = [(item["start"] + item["end"]) / 2 for item in segments]
     timeline_span = midpoints[-1] - midpoints[0] if len(midpoints) > 1 else 0.0
     required_segments = minimum_segments if minimum_segments is not None else (5 if duration >= 20 else 2)
     required_duration = target_min_duration if target_min_duration is not None else 0.0
+    if not failure_reason and status == "too_few_moments":
+        failure_reason = f"Only {len(segments)} of {required_segments} distinct moments passed validation."
     return {
         "status": status,
         "segments": segments if status == "ready" else [],
-        # Keep validated anchors available for a constrained completion retry;
-        # rejected plans still expose no renderable segments to callers.
         "validated_segments": segments,
         "diagnostics": {
             "source_duration_seconds": round(duration, 2),
@@ -508,12 +509,11 @@ def _edit_plan_result(status, segments, duration, target_min_duration=None,
             "maximum_duration_seconds": round(maximum_duration, 2) if maximum_duration is not None else None,
             "accepted_moments": len(segments),
             "required_moments": required_segments,
+            "proposed_moments": proposed_moments,
+            "rejected_candidate_counts": rejected_candidate_counts or {},
             "timeline_span_seconds": round(timeline_span, 2),
             "required_timeline_span_seconds": round(duration * minimum_timeline_span, 2),
-            "failure_reason": (
-                f"Only {len(segments)} of {required_segments} distinct moments passed validation."
-                if status == "too_few_moments" else ""
-            ),
+            "failure_reason": failure_reason,
         },
     }
 
@@ -525,44 +525,61 @@ def _validate_edit_plan(
 ):
     """Validate AI plan, accounting for overlap consumed by crossfades."""
     try:
-        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", plan_text.strip(), flags=re.I)
+        cleaned = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", plan_text.strip(), flags=re.I)
         payload = json.loads(cleaned)
     except (AttributeError, TypeError, json.JSONDecodeError):
-        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, minimum_segments, minimum_timeline_span)
+        return _edit_plan_result(
+            "invalid_ai_response", [], duration, target_min_duration,
+            maximum_duration, minimum_segments, minimum_timeline_span,
+            failure_reason="AI response was not valid JSON.",
+        )
 
     proposed = payload.get("segments") if isinstance(payload, dict) else None
     if not isinstance(proposed, list):
-        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, minimum_segments, minimum_timeline_span)
+        return _edit_plan_result(
+            "invalid_ai_response", [], duration, target_min_duration,
+            maximum_duration, minimum_segments, minimum_timeline_span,
+            failure_reason="AI response did not contain a segments list.",
+        )
 
     minimum = 3.0 if duration >= 20 else 1.5
     required = minimum_segments if minimum_segments is not None else (5 if duration >= 20 else 2)
     accepted = []
     signatures = []
-    for item in proposed[:7]:
+    rejected = {}
+
+    def reject(reason):
+        rejected[reason] = rejected.get(reason, 0) + 1
+
+    considered = proposed[:7]
+    for item in considered:
         if not isinstance(item, dict):
+            reject("not_an_object")
             continue
         try:
             start, end = float(item["start"]), float(item["end"])
         except (KeyError, TypeError, ValueError):
+            reject("missing_or_invalid_timestamps")
             continue
         if not (0 <= start < end <= duration and minimum <= end - start <= 5.0):
+            reject("outside_source_or_invalid_duration")
             continue
         if not any(start <= stamp <= end for stamp in sampled_times):
+            reject("no_sampled_frame_inside_segment")
             continue
         if accepted and start < accepted[-1]["end"]:
+            reject("overlaps_previous_segment")
             continue
 
         signature = re.sub(r"[\r\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
-        if require_visual_signatures and not signature:
+        if (require_visual_signatures or duration < 20) and not signature:
+            reject("missing_visual_signature")
             continue
-        # Long-source plans must not spend one of their required slots on a
-        # pose/framing signature that duplicates an already accepted moment.
         if duration >= 20 and signature and any(
             _visual_signatures_are_similar(signature, prior)
             for prior in signatures if prior
         ):
-            continue
-        if duration < 20 and not signature:
+            reject("duplicate_visual_signature")
             continue
         caption = _clean_montage_caption(item.get("caption", ""))
         if caption and any(_captions_are_too_similar(caption, x["caption"]) for x in accepted if x["caption"]):
@@ -574,21 +591,32 @@ def _validate_edit_plan(
         signatures.append(signature)
 
     if not accepted:
-        return _edit_plan_result("invalid_ai_response", [], duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
+        summary = ", ".join(f"{key}: {value}" for key, value in sorted(rejected.items())) or "no candidate segments supplied"
+        return _edit_plan_result(
+            "invalid_ai_response", [], duration, target_min_duration,
+            maximum_duration, required, minimum_timeline_span,
+            failure_reason=f"All {len(considered)} proposed moments were rejected ({summary}).",
+            rejected_candidate_counts=rejected, proposed_moments=len(proposed),
+        )
 
     if len(accepted) < required:
-        return _edit_plan_result("too_few_moments", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
+        summary = ", ".join(f"{key}: {value}" for key, value in sorted(rejected.items()))
+        reason = f"Only {len(accepted)} of {required} distinct moments passed validation."
+        if summary:
+            reason += f" Rejected candidates: {summary}."
+        return _edit_plan_result(
+            "too_few_moments", accepted, duration, target_min_duration,
+            maximum_duration, required, minimum_timeline_span,
+            failure_reason=reason, rejected_candidate_counts=rejected,
+            proposed_moments=len(proposed),
+        )
 
-    # This visual-similarity gate is intentionally separate from duration and timeline checks.
     if duration < 20:
         for index, signature in enumerate(signatures):
             if any(_visual_signatures_are_similar(signature, prior) for prior in signatures[:index]):
                 return _edit_plan_result("repetitive_visual_moments", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
     total = sum(x["end"] - x["start"] for x in accepted)
-    # FFmpeg crossfades consume overlap from the concatenated source clips.
-    # Require enough source footage to keep the final rendered video inside
-    # the requested duration range after every transition is applied.
     transition_overlap = max(0, len(accepted) - 1) * max(0.0, transition_duration)
     required_selected_duration = (
         target_min_duration + transition_overlap
@@ -611,304 +639,6 @@ def _validate_edit_plan(
         item.pop("visual_signature", None)
     return _edit_plan_result("ready", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
 
-
-
-def _expand_short_source_segments(plan_text, sampled_times, duration,
-                                  target_min_duration, maximum_duration):
-    """Expand 2+ distinct anchored moments into adjacent unused source footage.
-
-    Each original interval remains fully inside its repaired interval. Expansion
-    is limited to the source edges and midpoint partitions between neighboring
-    intervals, which prevents overlap and repeated footage for any segment count.
-    """
-    try:
-        cleaned = re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", plan_text.strip(), flags=re.I)
-        payload = json.loads(cleaned)
-    except (AttributeError, TypeError, json.JSONDecodeError):
-        return None
-
-    proposed = payload.get("segments") if isinstance(payload, dict) else None
-    if not isinstance(proposed, list) or not 2 <= len(proposed) <= 7:
-        return None
-
-    segments = []
-    for item in proposed:
-        if not isinstance(item, dict):
-            return None
-        try:
-            start, end = float(item["start"]), float(item["end"])
-        except (KeyError, TypeError, ValueError):
-            return None
-        if not (0 <= start < end <= duration and 1.5 <= end - start <= 5.0):
-            return None
-        if not any(start <= stamp <= end for stamp in sampled_times):
-            return None
-        signature = re.sub(r"[\r\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
-        if not signature:
-            return None
-        caption = _clean_montage_caption(item.get("caption", ""))
-        segments.append({
-            "start": start, "end": end,
-            "caption": caption, "visual_signature": signature,
-        })
-
-    segments.sort(key=lambda item: item["start"])
-    for index, item in enumerate(segments):
-        if index and segments[index - 1]["end"] > item["start"]:
-            return None
-        if any(
-            _visual_signatures_are_similar(item["visual_signature"], prior["visual_signature"])
-            for prior in segments[:index]
-        ):
-            return None
-
-    selected = sum(item["end"] - item["start"] for item in segments)
-    transition_overlap = 0.20 * max(0, len(segments) - 1)
-    selected_target_min = target_min_duration + transition_overlap
-    selected_target_max = maximum_duration + transition_overlap
-    if selected + 1e-6 >= selected_target_min:
-        return json.dumps({"segments": segments})
-    if selected_target_min > selected_target_max + 1e-6:
-        return None
-
-    # Split every unused gap at its midpoint. Each source interval can grow
-    # only inside its own partition, so expansions can never collide.
-    bounds = []
-    for index, item in enumerate(segments):
-        lower = 0.0 if index == 0 else (
-            segments[index - 1]["end"] + item["start"]
-        ) / 2.0
-        upper = duration if index == len(segments) - 1 else (
-            item["end"] + segments[index + 1]["start"]
-        ) / 2.0
-        bounds.append((lower, upper))
-
-    capacities = []
-    for item, (lower, upper) in zip(segments, bounds):
-        current = item["end"] - item["start"]
-        capacities.append(max(0.0, min(5.0 - current, item["start"] - lower + upper - item["end"])))
-
-    deficit = selected_target_min - selected
-    additions = [0.0] * len(segments)
-    active = {i for i, capacity in enumerate(capacities) if capacity > 1e-6}
-    while deficit > 1e-6 and active:
-        share = deficit / len(active)
-        progressed = 0.0
-        for index in list(active):
-            remaining_capacity = capacities[index] - additions[index]
-            amount = min(share, remaining_capacity)
-            additions[index] += amount
-            progressed += amount
-            if capacities[index] - additions[index] <= 1e-6:
-                active.remove(index)
-        deficit -= progressed
-        if progressed <= 1e-9:
-            break
-
-    if deficit > 1e-4:
-        return None
-
-    expanded = []
-    for item, (lower, upper), addition in zip(segments, bounds, additions):
-        start, end = item["start"], item["end"]
-        remaining = addition
-        left = min(remaining / 2.0, start - lower)
-        start -= left
-        remaining -= left
-        right = min(remaining, upper - end)
-        end += right
-        remaining -= right
-        if remaining > 1e-5:
-            extra_left = min(remaining, start - lower)
-            start -= extra_left
-            remaining -= extra_left
-        if remaining > 1e-5:
-            return None
-        expanded.append({
-            # Round outward to milliseconds so quantization cannot reduce
-            # selected coverage below the required minimum.
-            "start": math.floor(start * 1000) / 1000,
-            "end": math.ceil(end * 1000) / 1000,
-            "caption": item["caption"],
-            "visual_signature": item["visual_signature"],
-        })
-
-    expanded.sort(key=lambda item: item["start"])
-    if any(expanded[i - 1]["end"] > expanded[i]["start"] + 1e-6 for i in range(1, len(expanded))):
-        return None
-    repaired_duration = sum(item["end"] - item["start"] for item in expanded)
-    if repaired_duration + 1e-3 < selected_target_min or repaired_duration > selected_target_max + 1e-3:
-        return None
-
-    return json.dumps({"segments": expanded})
-
-def _combine_short_source_anchor(anchor, candidate_text, sampled_times, duration):
-    """Combine one validated moment with one separately proposed distinct anchor."""
-    try:
-        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", candidate_text.strip(), flags=re.I)
-        payload = json.loads(cleaned)
-    except (AttributeError, TypeError, json.JSONDecodeError):
-        return None
-
-    proposed = payload.get("segments") if isinstance(payload, dict) else None
-    if not isinstance(proposed, list) or len(proposed) != 1:
-        return None
-    item = proposed[0]
-    if not isinstance(anchor, dict) or not isinstance(item, dict):
-        return None
-    try:
-        start, end = float(item["start"]), float(item["end"])
-        anchor_start, anchor_end = float(anchor["start"]), float(anchor["end"])
-    except (KeyError, TypeError, ValueError):
-        return None
-    if not (0 <= start < end <= duration and 1.5 <= end - start <= 5.0):
-        return None
-    if not any(start <= stamp <= end for stamp in sampled_times):
-        return None
-    signature = re.sub(r"[\r\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
-    anchor_signature = re.sub(
-        r"[\r\n]+", " ", str(anchor.get("visual_signature", ""))
-    ).strip()[:100]
-    if not signature or not anchor_signature:
-        return None
-    if _visual_signatures_are_similar(signature, anchor_signature):
-        return None
-    if start < anchor_end and anchor_start < end:
-        return None
-
-    caption = _clean_montage_caption(item.get("caption", ""))
-    combined = [
-        {
-            "start": round(anchor_start, 3),
-            "end": round(anchor_end, 3),
-            "caption": _clean_montage_caption(anchor.get("caption", "")),
-            "visual_signature": anchor_signature,
-        },
-        {
-            "start": round(start, 3),
-            "end": round(end, 3),
-            "caption": caption,
-            "visual_signature": signature,
-        },
-    ]
-    combined.sort(key=lambda segment: segment["start"])
-    return json.dumps({"segments": combined})
-
-
-def _combine_long_source_moment_completion(existing_segments, candidate_text,
-                                           sampled_times, duration,
-                                           preferred_sampled_times=None):
-    """Add exactly one real, distinct sampled moment to a validated long-source plan."""
-    try:
-        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", candidate_text.strip(), flags=re.I)
-        payload = json.loads(cleaned)
-    except (AttributeError, TypeError, json.JSONDecodeError):
-        return None
-
-    proposed = payload.get("segments") if isinstance(payload, dict) else None
-    if not isinstance(proposed, list) or len(proposed) != 1:
-        return None
-    candidate = proposed[0]
-    if not isinstance(candidate, dict) or not 1 <= len(existing_segments) <= 6:
-        return None
-
-    anchors = []
-    for item in existing_segments:
-        try:
-            start, end = float(item["start"]), float(item["end"])
-        except (KeyError, TypeError, ValueError):
-            return None
-        signature = re.sub(r"[\r\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
-        if not (0 <= start < end <= duration and 3.0 <= end - start <= 5.0):
-            return None
-        if not any(start <= stamp <= end for stamp in sampled_times) or not signature:
-            return None
-        anchors.append({
-            "start": start, "end": end,
-            "caption": str(item.get("caption", ""))[:30],
-            "visual_signature": signature,
-        })
-
-    anchors.sort(key=lambda item: item["start"])
-    for index, item in enumerate(anchors):
-        if index and anchors[index - 1]["end"] > item["start"]:
-            return None
-        if any(
-            _visual_signatures_are_similar(item["visual_signature"], prior["visual_signature"])
-            for prior in anchors[:index]
-        ):
-            return None
-
-    try:
-        start, end = float(candidate["start"]), float(candidate["end"])
-    except (KeyError, TypeError, ValueError):
-        return None
-    signature = re.sub(
-        r"[\r\n]+", " ", str(candidate.get("visual_signature", ""))
-    ).strip()[:100]
-    if not (0 <= start < end <= duration and 3.0 <= end - start <= 5.0):
-        return None
-    if not any(start <= stamp <= end for stamp in sampled_times) or not signature:
-        return None
-    preferred = [float(value) for value in (preferred_sampled_times or [])]
-    if preferred and not any(start <= stamp <= end for stamp in preferred):
-        return None
-    if any(start < item["end"] and item["start"] < end for item in anchors):
-        return None
-    if any(
-        _visual_signatures_are_similar(signature, item["visual_signature"])
-        for item in anchors
-    ):
-        return None
-
-    caption = re.sub(r"[\r\n]+", " ", str(candidate.get("caption", ""))).strip()[:30]
-    if caption and any(_captions_are_too_similar(caption, item["caption"]) for item in anchors if item["caption"]):
-        caption = ""
-    anchors.append({
-        "start": round(start, 3), "end": round(end, 3),
-        "caption": caption, "visual_signature": signature,
-    })
-    anchors.sort(key=lambda item: item["start"])
-    return json.dumps({"segments": anchors})
-
-
-
-def _complete_long_source_moment_anchors(
-    existing_segments, candidate_provider, sampled_times, duration,
-    required_segments=5, attempts_per_moment=3,
-    preferred_sampled_times=None,
-):
-    """Complete a partial long-source plan, retrying rejected candidates safely.
-
-    candidate_provider receives the current validated anchors and the raw
-    rejected proposals for this missing slot. Only candidates accepted by
-    _combine_long_source_moment_completion are added; failure never pads footage.
-    """
-    anchors = list(existing_segments)
-    attempts = 0
-    while len(anchors) < required_segments:
-        rejected_candidates = []
-        accepted = False
-        for _ in range(max(1, attempts_per_moment)):
-            candidate_text = candidate_provider(
-                list(anchors), list(rejected_candidates), len(anchors) + 1
-            )
-            attempts += 1
-            completed_plan = _combine_long_source_moment_completion(
-                anchors, candidate_text, sampled_times, duration,
-                preferred_sampled_times=preferred_sampled_times,
-            )
-            if completed_plan:
-                anchors = json.loads(completed_plan)["segments"]
-                accepted = True
-                break
-            if isinstance(candidate_text, str):
-                rejected_candidates.append(candidate_text[:3000])
-            else:
-                rejected_candidates.append(repr(candidate_text)[:3000])
-        if not accepted:
-            break
-    return anchors, attempts
 
 
 def _parse_edit_plan(
