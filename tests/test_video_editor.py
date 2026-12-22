@@ -121,7 +121,7 @@ class AIMontageCaptionLayoutAndTransitionTests(unittest.TestCase):
     def test_long_caption_wraps_at_word_boundaries_into_readable_lines(self):
         caption = "Performer seated with one leg extended beside the pole"
         wrapped = video_editor._wrap_montage_caption(caption, max_line_chars=24)
-        self.assertEqual(wrapped.split("\\n"), [
+        self.assertEqual(wrapped.split("\n"), [
             "Performer seated with",
             "one leg extended beside",
             "the pole",
