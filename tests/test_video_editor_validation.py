@@ -42,8 +42,8 @@ class ValidateAISegmentsTests(unittest.TestCase):
         )
         self.assertEqual(timeline, [
             ("cap0.txt", 0.0, 1.9),
-            ("cap1.txt", 2.0, 3.9),
-            ("cap2.txt", 4.0, 6.0),
+            ("cap1.txt", 1.9, 3.7),
+            ("cap2.txt", 3.7, 5.6),
         ])
 
     def test_final_caption_filter_enables_each_caption_only_in_its_window(self):
@@ -54,7 +54,7 @@ class ValidateAISegmentsTests(unittest.TestCase):
         )
         self.assertEqual(result.count("drawtext="), 2)
         self.assertIn("enable='between(t,0.000,1.900)'", result)
-        self.assertIn("enable='between(t,2.000,4.000)'", result)
+        self.assertIn("enable='between(t,1.900,3.800)'", result)
         self.assertIn("scale=1080:1920", result)
 
     def test_valid_segments_keep_caption(self):
