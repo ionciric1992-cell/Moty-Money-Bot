@@ -19,7 +19,7 @@ MAX_AI_SEGMENT_DURATION = 45.0
 MIN_SEGMENT_DURATION = 0.5
 AI_MONTAGE_WORK_WIDTH = 540
 AI_MONTAGE_WORK_HEIGHT = 960
-AI_MONTAGE_CAPTION_FONT_SIZE = 22
+AI_MONTAGE_CAPTION_FONT_SIZE = 26
 
 logger = logging.getLogger(__name__)
 
@@ -255,17 +255,41 @@ def _ai_montage_work_filter():
     )
 
 
+def _wrap_montage_caption(caption, max_line_chars=24):
+    """Wrap short captions into readable lines without splitting words."""
+    words = str(caption or "").split()
+    lines = []
+    current = ""
+    for word in words:
+        candidate = f"{current} {word}".strip()
+        if current and len(candidate) > max_line_chars:
+            lines.append(current)
+            current = word
+        else:
+            current = candidate
+    if current:
+        lines.append(current)
+    return "\\n".join(lines)
+
+
 def _ai_montage_caption_filter(caption_path):
-    """Render consistent, high-contrast captions in the 540x960 work frame."""
+    """Render larger, high-contrast, wrapped captions with safe vertical margins."""
     # Caption files are generated internally with UUID-based names under EDITED_DIR.
     escaped_path = str(caption_path)
     return (
         f"drawtext=textfile='{escaped_path}':"
         f"fontcolor=white:fontsize={AI_MONTAGE_CAPTION_FONT_SIZE}:"
-        "borderw=3:bordercolor=black:"
-        "box=1:boxcolor=black@0.62:boxborderw=10:"
-        "x=(w-text_w)/2:y=h*0.72"
+        "line_spacing=8:borderw=3:bordercolor=black:"
+        "box=1:boxcolor=black@0.72:boxborderw=14:"
+        "x=(w-text_w)/2:y=h*0.64"
     )
+
+
+def _ai_montage_transition_duration(segment_durations):
+    """Use a slightly longer, bounded video/audio crossfade for cleaner cuts."""
+    if not segment_durations:
+        return 0.0
+    return min(0.30, min(float(value) for value in segment_durations) / 2.0)
 
 
 def create_ai_edited_video(filename, segments):
@@ -312,7 +336,7 @@ def create_ai_edited_video(filename, segments):
             caption_paths.append(None)
             if caption:
                 caption_path = EDITED_DIR / f"{work_id}.caption{index}.txt"
-                caption_path.write_text(caption, encoding="utf-8")
+                caption_path.write_text(_wrap_montage_caption(caption), encoding="utf-8")
                 caption_paths[-1] = caption_path
                 video_filter += "," + _ai_montage_caption_filter(caption_path)
             command.extend([
@@ -358,7 +382,7 @@ def create_ai_edited_video(filename, segments):
         else:
             # Join clips incrementally. Each FFmpeg transition process receives
             # exactly two inputs, avoiding a large multi-input xfade graph.
-            fade_duration = min(0.20, min(segment_durations) / 2.0)
+            fade_duration = _ai_montage_transition_duration(segment_durations)
             current_path = segment_paths[0]
             current_duration = segment_durations[0]
             merge_paths = []
