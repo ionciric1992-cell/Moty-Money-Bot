@@ -583,6 +583,36 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertAlmostEqual(accepted["diagnostics"]["selected_duration_seconds"], 7.42, places=2)
 
 
+    def test_stage47_repairs_two_valid_moments_for_7_68_second_source(self):
+        # Reproduces the production diagnostic: two distinct source moments
+        # total 4.39s in a 7.68s clip, below the required 4.81s after crossfade.
+        short_plan = """{"segments": [
+            {"start": 0.25, "end": 2.45, "caption": "Opening pose",
+             "visual_signature": "standing full body arms raised"},
+            {"start": 5.23, "end": 7.42, "caption": "Final detail",
+             "visual_signature": "close up seated pose head turned"}
+        ]}"""
+        repaired = _expand_short_source_segments(
+            short_plan, [0.25, 3.84, 7.42], 7.68, 4.61, 5.38
+        )
+        self.assertIsNotNone(repaired)
+        result = _validate_edit_plan(
+            repaired, [0.25, 3.84, 7.42], 7.68,
+            target_min_duration=4.61,
+            maximum_duration=5.38,
+            minimum_segments=2,
+            minimum_timeline_span=0.35,
+            transition_duration=0.20,
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertGreaterEqual(
+            result["diagnostics"]["selected_duration_seconds"] - 0.20,
+            4.61 - 0.01,
+        )
+        self.assertEqual(len(result["segments"]), 2)
+        self.assertLessEqual(result["segments"][0]["end"], result["segments"][1]["start"])
+        self.assertTrue(all(0 <= item["start"] < item["end"] <= 7.68 for item in result["segments"]))
+
     def test_expands_two_short_moments_using_adjacent_source_without_overlap(self):
         short_plan = """{"segments": [
             {"start": 0.5, "end": 3.9, "caption": "Opening look", "visual_signature": "standing full-body outfit"},
