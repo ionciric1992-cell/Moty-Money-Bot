@@ -115,66 +115,46 @@ def extract_frames(video_path, output_dir):
         duration * 0.95,
     ]
 
-    frames = []
-    extraction_errors = []
+    # Decode once at a low sampling rate rather than spawning five FFmpeg
+    # decoders with separate seeks, which can trigger Railway OOM kills.
+    sample_count = min(MAX_FRAMES, len(timestamps))
+    output_pattern = output_dir / "frame_%03d.jpg"
+    sample_rate = max(1, sample_count) / max(duration, 0.1)
+    command = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "-threads", "1", "-filter_threads", "1",
+        "-i", str(video_path),
+        "-vf", f"fps={sample_rate:.8f},scale=768:768:force_original_aspect_ratio=decrease",
+        "-frames:v", str(sample_count),
+        "-q:v", "4", str(output_pattern),
+    ]
 
-    for index, timestamp in enumerate(timestamps[:MAX_FRAMES]):
-
-        output_path = output_dir / f"frame_{index}.jpg"
-
-        command = [
-            "ffmpeg",
-            "-hide_banner",
-            "-loglevel", "error",
-            "-y",
-            "-ss", str(timestamp),
-            "-i", str(video_path),
-            "-frames:v", "1",
-            "-vf", "scale=768:768:force_original_aspect_ratio=decrease",
-            "-q:v", "4",
-            str(output_path),
-        ]
-
-        try:
-            subprocess.run(
-                command,
-                capture_output=True,
-                timeout=FRAME_TIMEOUT,
-                check=True,
-            )
-
-        except FileNotFoundError as error:
-            logger.exception("FFmpeg executable is missing during frame extraction")
-            raise ValueError("FFmpeg is not installed or is not available on PATH.") from error
-
-        except subprocess.TimeoutExpired as error:
-            logger.error("FFmpeg timed out extracting frame %s at %.3fs from %s",
-                         index, timestamp, video_path.name)
-            extraction_errors.append(f"{timestamp:.2f}s: timeout")
-            continue
-
-        except subprocess.CalledProcessError as error:
-            stderr = (error.stderr or b"").decode("utf-8", errors="replace")[-1000:]
-            logger.error("FFmpeg failed extracting frame %s at %.3fs from %s (exit %s): %s",
-                         index, timestamp, video_path.name, error.returncode, stderr)
-            extraction_errors.append(f"{timestamp:.2f}s: {stderr or 'FFmpeg exited with error'}")
-            continue
-
-        if (
-            output_path.is_file()
-            and output_path.stat().st_size > 0
-        ):
-            frames.append(output_path)
-
-    if not frames:
-        details = "; ".join(extraction_errors[:3]) or "FFmpeg produced no image files"
-        logger.error("No frames extracted from %s (duration %.2fs). Details: %s",
-                     video_path.name, duration, details)
+    try:
+        subprocess.run(command, capture_output=True, timeout=max(FRAME_TIMEOUT, 60), check=True)
+    except FileNotFoundError as error:
+        logger.exception("FFmpeg executable is missing during frame extraction")
+        raise ValueError("FFmpeg is not installed or is not available on PATH.") from error
+    except subprocess.TimeoutExpired as error:
+        logger.error("FFmpeg timed out extracting frames from %s", video_path.name)
+        raise ValueError("FFmpeg timed out while extracting video frames.") from error
+    except subprocess.CalledProcessError as error:
+        stderr = (error.stderr or b"").decode("utf-8", errors="replace")[-1500:]
+        logger.error("Single-pass FFmpeg extraction failed for %s (exit %s): %s",
+                     video_path.name, error.returncode, stderr)
         raise ValueError(
-            "Could not extract any video frames. Check Railway FFmpeg/codec support "
-            "and the uploaded video; detailed FFmpeg errors are in deployment logs. "
-            f"Diagnostic: {details}"
-        )
+            "FFmpeg could not decode this video in a single pass. Check its codec, "
+            "resolution, and Railway memory limits. "
+            f"FFmpeg diagnostic: {stderr or f'exit code {error.returncode}'}"
+        ) from error
+
+    frames = [
+        output_dir / f"frame_{index:03d}.jpg"
+        for index in range(sample_count)
+        if (output_dir / f"frame_{index:03d}.jpg").is_file()
+        and (output_dir / f"frame_{index:03d}.jpg").stat().st_size > 0
+    ]
+    if not frames:
+        raise ValueError("FFmpeg completed but produced no sampled video frames.")
 
     return frames, duration
 
