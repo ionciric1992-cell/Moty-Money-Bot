@@ -237,6 +237,26 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(result["diagnostics"]["accepted_moments"], 3)
         self.assertEqual(len(result["validated_segments"]), 3)
 
+    def test_long_source_normalizes_out_of_order_valid_moments_before_overlap_checks(self):
+        plan = """{"segments": [
+            {"start": 25, "end": 28, "caption": "Close detail", "visual_signature": "close up smiling face"},
+            {"start": 13, "end": 16, "caption": "Side turn", "visual_signature": "torso turned sideways gripping pole"},
+            {"start": 1, "end": 4, "caption": "Opening", "visual_signature": "standing full body arms extended"},
+            {"start": 19, "end": 22, "caption": "Floor pose", "visual_signature": "seated on floor legs extended"},
+            {"start": 7, "end": 10, "caption": "Leg lift", "visual_signature": "one leg lifted beside pole"}
+        ]}"""
+        result = _validate_edit_plan(
+            plan, [2, 8, 14, 20, 26], 32,
+            target_min_duration=15.0, minimum_segments=5,
+            minimum_timeline_span=0.55, require_visual_signatures=True,
+        )
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(len(result["segments"]), 5)
+        self.assertEqual(
+            [(item["start"], item["end"]) for item in result["segments"]],
+            [(1.0, 4.0), (7.0, 10.0), (13.0, 16.0), (19.0, 22.0), (25.0, 28.0)],
+        )
+
     def test_long_source_accepts_five_distinct_verified_visual_moments(self):
         plan = """{"segments": [
             {"start": 1, "end": 4, "caption": "Opening", "visual_signature": "standing full body arms extended"},
