@@ -269,7 +269,7 @@ def _wrap_montage_caption(caption, max_line_chars=24):
             current = candidate
     if current:
         lines.append(current)
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def _ai_montage_caption_filter(caption_path):
