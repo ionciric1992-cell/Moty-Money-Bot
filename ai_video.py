@@ -1305,7 +1305,7 @@ def analyze_video(filename):
                 not edit_segments
                 and duration < 20
                 and plan_result["status"] == "too_few_moments"
-                and len(plan_result.get("segments", [])) == 1
+                and len(plan_result.get("validated_segments", [])) == 1
             ):
                 anchor = plan_result["segments"][0]
                 completion_prompt = (
