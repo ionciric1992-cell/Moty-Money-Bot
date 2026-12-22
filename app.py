@@ -739,6 +739,19 @@ def ai_edit_video_page():
                 failure_reason = diagnostics.get("completion_failure_reason") or diagnostics.get("failure_reason")
                 if failure_reason:
                     message += " Reason: " + failure_reason
+                rejected_details = diagnostics.get("rejected_candidate_details", {})
+                if isinstance(rejected_details, dict) and rejected_details:
+                    detail_labels = {
+                        "source_bounds_violation": "outside source bounds",
+                        "invalid_timestamp_order": "invalid start/end timestamps",
+                        "segment_too_short": "segments shorter than the minimum",
+                        "segment_too_long": "segments longer than 5 seconds",
+                    }
+                    detail_summary = ", ".join(
+                        f"{detail_labels.get(reason, reason)}: {count}"
+                        for reason, count in sorted(rejected_details.items())
+                    )
+                    message += " Candidate validation details: " + detail_summary + "."
                 if diagnostics.get("completion_attempts") is not None:
                     message += (
                         f" Attempts: {diagnostics['completion_attempts']}; "
