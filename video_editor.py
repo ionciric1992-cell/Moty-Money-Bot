@@ -293,21 +293,24 @@ def _ai_montage_transition_duration(segment_durations):
 
 
 def _deduplicate_montage_captions(segments):
-    """Keep caption text unique across the montage without altering selected clips."""
+    """Keep every selected moment captioned with unique, non-invented fallback labels."""
     seen = set()
     result = []
-    for segment in segments:
+    for index, segment in enumerate(segments, start=1):
         item = dict(segment)
-        caption = re.sub(r"\s+", " ", str(item.get("caption", "") or "")).strip()
+        caption = re.sub(r"\\s+", " ", str(item.get("caption", "") or "")).strip()
         key = caption.casefold()
-        if key and key in seen:
-            item["caption"] = ""
-        elif key:
+        # Very short labels (e.g. a lone fragment like "arm") are not useful
+        # overlays. Duplicate or missing captions get a neutral, unique label;
+        # this does not infer or invent anything about the footage.
+        if len(caption) < 4 or not key or key in seen:
+            caption = f"Moment {index}"
+            key = caption.casefold()
+        else:
             seen.add(key)
-            item["caption"] = caption
+        item["caption"] = caption
         result.append(item)
     return result
-
 
 def _montage_caption_timeline(segment_durations, caption_paths, fade_duration):
     """Return each caption's own stable timeline window, avoiding crossfade overlaps."""
