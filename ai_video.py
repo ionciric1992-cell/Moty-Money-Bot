@@ -579,7 +579,18 @@ def _validate_edit_plan(
     def reject(reason):
         rejected[reason] = rejected.get(reason, 0) + 1
 
-    considered = proposed[:7]
+    # AI may return otherwise valid moments in arbitrary JSON order. Normalize
+    # their source-time order before overlap checks; comparing a later clip to
+    # an earlier clip in the response must not falsely reject it as overlapping.
+    def _proposal_start(item):
+        if not isinstance(item, dict):
+            return float("inf")
+        try:
+            return float(item.get("start"))
+        except (TypeError, ValueError):
+            return float("inf")
+
+    considered = sorted(proposed, key=_proposal_start)[:7]
     for item in considered:
         if not isinstance(item, dict):
             reject("not_an_object")
