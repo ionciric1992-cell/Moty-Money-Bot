@@ -116,5 +116,45 @@ class LocalMontageAudioRegressionTests(unittest.TestCase):
                 self.assertGreater(peak, 1000, "Montage audio stream exists but is silent.")
 
 
+
+class AIMontageCaptionLayoutAndTransitionTests(unittest.TestCase):
+    def test_long_caption_wraps_at_word_boundaries_into_readable_lines(self):
+        caption = "Performer seated with one leg extended beside the pole"
+        wrapped = video_editor._wrap_montage_caption(caption, max_line_chars=24)
+        self.assertEqual(wrapped.split("\\n"), [
+            "Performer seated with",
+            "one leg extended beside",
+            "the pole",
+        ])
+        self.assertEqual(" ".join(wrapped.splitlines()), caption)
+
+    def test_caption_filter_uses_larger_font_and_safe_overlay_position(self):
+        self.assertEqual(video_editor.AI_MONTAGE_CAPTION_FONT_SIZE, 26)
+        with tempfile.TemporaryDirectory() as directory:
+            filter_text = video_editor._ai_montage_caption_filter(
+                Path(directory) / "caption.txt"
+            )
+        self.assertIn("fontsize=26", filter_text)
+        self.assertIn("line_spacing=8", filter_text)
+        self.assertIn("boxcolor=black@0.72", filter_text)
+        self.assertIn("y=h*0.64", filter_text)
+
+    def test_transition_is_longer_but_bounded_for_normal_segments(self):
+        self.assertEqual(
+            video_editor._ai_montage_transition_duration([3.0, 3.0, 2.5]),
+            0.30,
+        )
+
+    def test_transition_duration_is_capped_by_shortest_clip(self):
+        self.assertEqual(
+            video_editor._ai_montage_transition_duration([0.4, 2.0]),
+            0.20,
+        )
+        self.assertEqual(
+            video_editor._ai_montage_transition_duration([]),
+            0.0,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
