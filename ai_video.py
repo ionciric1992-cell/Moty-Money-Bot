@@ -92,8 +92,19 @@ def get_video_duration(path):
             check=True,
         )
         duration = float(result.stdout.strip())
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError) as exc:
-        raise ValueError("Could not read the video duration.") from exc
+    except FileNotFoundError as exc:
+        logger.exception("FFprobe executable is missing while probing %s", path.name)
+        raise ValueError("FFprobe is not installed or is not available on PATH.") from exc
+    except subprocess.TimeoutExpired as exc:
+        logger.exception("FFprobe timed out while probing %s", path.name)
+        raise ValueError("FFprobe timed out while reading video metadata.") from exc
+    except subprocess.CalledProcessError as exc:
+        stderr = (exc.stderr or "").strip()[-1500:]
+        logger.error("FFprobe failed for %s (exit %s): %s", path.name, exc.returncode, stderr)
+        raise ValueError("FFprobe could not read this video. Check the file/container codecs.") from exc
+    except ValueError as exc:
+        logger.exception("FFprobe returned an invalid duration for %s", path.name)
+        raise ValueError("FFprobe returned an invalid video duration.") from exc
 
     if duration <= 0:
         raise ValueError("Could not determine video duration.")
@@ -118,6 +129,7 @@ def extract_frames(video_path, output_dir):
             timestamps = [start + step * i for i in range(MAX_FRAMES)]
 
     frames = []
+    extraction_errors = []
 
     for index, timestamp in enumerate(timestamps):
         output_path = output_dir / f"frame_{index}.jpg"
@@ -143,16 +155,32 @@ def extract_frames(video_path, output_dir):
                 timeout=FRAME_TIMEOUT,
                 check=True,
             )
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            # One unreadable timestamp should not prevent analysis of the
-            # remaining frames.
+        except FileNotFoundError as exc:
+            logger.exception("FFmpeg executable is missing during frame extraction")
+            raise ValueError("FFmpeg is not installed or is not available on PATH.") from exc
+        except subprocess.TimeoutExpired as exc:
+            logger.error("FFmpeg timed out extracting frame %s at %.3fs from %s", index, timestamp, video_path.name)
+            extraction_errors.append(f"{timestamp:.2f}s: timeout")
+            continue
+        except subprocess.CalledProcessError as exc:
+            stderr = (exc.stderr or "").strip()[-1000:]
+            logger.error("FFmpeg failed extracting frame %s at %.3fs from %s (exit %s): %s",
+                         index, timestamp, video_path.name, exc.returncode, stderr)
+            extraction_errors.append(f"{timestamp:.2f}s: {stderr or 'FFmpeg exited with error'}")
             continue
 
         if output_path.is_file() and output_path.stat().st_size > 0:
             frames.append((output_path, timestamp))
 
     if not frames:
-        raise ValueError("Could not extract video frames.")
+        details = "; ".join(extraction_errors[:3]) or "FFmpeg produced no image files"
+        logger.error("No frames extracted from %s (duration %.2fs). Details: %s",
+                     video_path.name, duration, details)
+        raise ValueError(
+            "Could not extract video frames. Check Railway FFmpeg/codec support and "
+            "the uploaded MP4; detailed FFmpeg errors are in deployment logs. "
+            f"Diagnostic: {details}"
+        )
 
     return frames, duration
 
