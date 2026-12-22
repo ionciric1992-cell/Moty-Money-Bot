@@ -698,13 +698,48 @@ def _validate_edit_plan(
         if maximum_duration is not None else None
     )
     if required_selected_duration is not None and total + 1e-6 < required_selected_duration:
-        return _edit_plan_result("insufficient_duration", accepted, duration, required_selected_duration, maximum_selected_duration, required, minimum_timeline_span)
+        return _edit_plan_result(
+            "insufficient_duration", accepted, duration,
+            required_selected_duration, maximum_selected_duration, required,
+            minimum_timeline_span,
+            failure_reason=(
+                f"Validated moments total {total:.2f}s, below the required "
+                f"{required_selected_duration:.2f}s. No footage was repeated."
+            ),
+            rejected_candidate_counts=rejected,
+            proposed_moments=len(proposed),
+            rejected_candidate_details=rejected_details,
+        )
     if maximum_selected_duration is not None and total > maximum_selected_duration + 1e-6:
-        return _edit_plan_result("duration_out_of_range", accepted, duration, required_selected_duration, maximum_selected_duration, required, minimum_timeline_span)
+        return _edit_plan_result(
+            "duration_out_of_range", accepted, duration,
+            required_selected_duration, maximum_selected_duration, required,
+            minimum_timeline_span,
+            failure_reason=(
+                f"Validated moments total {total:.2f}s, above the allowed "
+                f"{maximum_selected_duration:.2f}s."
+            ),
+            rejected_candidate_counts=rejected,
+            proposed_moments=len(proposed),
+            rejected_candidate_details=rejected_details,
+        )
 
     midpoints = [(x["start"] + x["end"]) / 2 for x in accepted]
-    if target_min_duration is not None and midpoints[-1] - midpoints[0] < duration * minimum_timeline_span:
-        return _edit_plan_result("insufficient_timeline_span", accepted, duration, target_min_duration, maximum_duration, required, minimum_timeline_span)
+    actual_timeline_span = midpoints[-1] - midpoints[0] if len(midpoints) > 1 else 0.0
+    required_timeline_span_seconds = duration * minimum_timeline_span
+    if target_min_duration is not None and actual_timeline_span < required_timeline_span_seconds:
+        return _edit_plan_result(
+            "insufficient_timeline_span", accepted, duration,
+            target_min_duration, maximum_duration, required,
+            minimum_timeline_span,
+            failure_reason=(
+                f"Selected moment midpoints span {actual_timeline_span:.2f}s, "
+                f"below the required {required_timeline_span_seconds:.2f}s."
+            ),
+            rejected_candidate_counts=rejected,
+            proposed_moments=len(proposed),
+            rejected_candidate_details=rejected_details,
+        )
 
     for item in accepted:
         item.pop("visual_signature", None)
