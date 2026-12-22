@@ -213,6 +213,10 @@ class ParseAIEditPlanTests(unittest.TestCase):
             "no_sampled_frame_inside_segment": 1,
             "outside_source_or_invalid_duration": 2,
         })
+        self.assertEqual(result["diagnostics"]["rejected_candidate_details"], {
+            "segment_too_long": 1,
+            "source_bounds_violation": 1,
+        })
         self.assertIn("All 4 proposed moments were rejected", result["diagnostics"]["failure_reason"])
 
     def test_invalid_json_has_specific_failure_reason(self):
