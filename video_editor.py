@@ -292,6 +292,49 @@ def _ai_montage_transition_duration(segment_durations):
     return min(0.30, min(float(value) for value in segment_durations) / 2.0)
 
 
+def _deduplicate_montage_captions(segments):
+    """Keep caption text unique across the montage without altering selected clips."""
+    seen = set()
+    result = []
+    for segment in segments:
+        item = dict(segment)
+        caption = re.sub(r"\s+", " ", str(item.get("caption", "") or "")).strip()
+        key = caption.casefold()
+        if key and key in seen:
+            item["caption"] = ""
+        elif key:
+            seen.add(key)
+            item["caption"] = caption
+        result.append(item)
+    return result
+
+
+def _montage_caption_timeline(segment_durations, caption_paths, fade_duration):
+    """Return each caption's own stable timeline window, avoiding crossfade overlaps."""
+    timeline = []
+    offset = 0.0
+    count = len(segment_durations)
+    for index, duration in enumerate(segment_durations):
+        start = offset + (fade_duration / 2.0 if index else 0.0)
+        end = offset + duration - (fade_duration / 2.0 if index < count - 1 else 0.0)
+        path = caption_paths[index] if index < len(caption_paths) else None
+        if path and end > start:
+            timeline.append((path, start, end))
+        offset += duration - (fade_duration if index < count - 1 else 0.0)
+    return timeline
+
+
+def _build_final_montage_video_filter(caption_paths, segment_durations, fade_duration):
+    """Apply captions after all transitions so old text cannot ghost into the next clip."""
+    video_filter = "scale=1080:1920:flags=bilinear,setsar=1,format=yuv420p"
+    for caption_path, start, end in _montage_caption_timeline(
+        segment_durations, caption_paths, fade_duration
+    ):
+        video_filter += "," + _ai_montage_caption_filter(caption_path)
+        video_filter += ":enable='between(t,{:.3f},{:.3f})'".format(start, end)
+    return video_filter
+
+
 def create_ai_edited_video(filename, segments):
     """Create a vertical montage from source intervals with smooth crossfades.
 
@@ -302,6 +345,7 @@ def create_ai_edited_video(filename, segments):
     input_path = validate_video(filename)
     source_duration, has_audio = _probe_video(input_path)
     selected, _ = _validate_ai_segments(segments, source_duration)
+    selected = _deduplicate_montage_captions(selected)
 
     output_filename = f"{uuid.uuid4().hex}.mp4"
     output_path = EDITED_DIR / output_filename
@@ -338,7 +382,6 @@ def create_ai_edited_video(filename, segments):
                 caption_path = EDITED_DIR / f"{work_id}.caption{index}.txt"
                 caption_path.write_text(_wrap_montage_caption(caption), encoding="utf-8")
                 caption_paths[-1] = caption_path
-                video_filter += "," + _ai_montage_caption_filter(caption_path)
             command.extend([
                 "-vf", video_filter,
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
@@ -349,7 +392,7 @@ def create_ai_edited_video(filename, segments):
                     "-af",
                     "asetpts=PTS-STARTPTS,aresample=48000,"
                     "aformat=sample_fmts=fltp:sample_rates=48000:"
-                    "channel_layouts=stereo",
+                    "channel_layouts=stereo,alimiter=limit=0.95:level=disabled",
                     "-c:a", "aac", "-b:a", "160k",
                     "-ar", "48000", "-ac", "2",
                 ])
@@ -400,7 +443,7 @@ def create_ai_edited_video(filename, segments):
                 if has_audio:
                     filters.append(
                         f"[0:a][1:a]acrossfade=d={fade_duration:.3f}:"
-                        "c1=tri:c2=tri[aout]"
+                        "c1=tri:c2=tri,alimiter=limit=0.95:level=disabled[aout]"
                     )
 
                 command = [
@@ -432,7 +475,9 @@ def create_ai_edited_video(filename, segments):
                 "ffmpeg", "-hide_banner", "-loglevel", "warning",
                 "-nostdin", "-y", "-threads", "1",
                 "-i", str(current_path),
-                "-vf", "scale=1080:1920:flags=bilinear,setsar=1,format=yuv420p",
+                "-vf", _build_final_montage_video_filter(
+                    caption_paths, segment_durations, fade_duration
+                ),
                 "-map", "0:v:0",
             ]
             if has_audio:
