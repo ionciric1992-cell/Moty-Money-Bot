@@ -557,6 +557,12 @@ def video_studio():
                         <input type="hidden" name="filename" value="{{ file.filename }}">
                         <button class="button" type="submit">Create AI montage (best moments)</button>
                     </form>
+                    <form method="POST" action="/video-studio/local-test-montage">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="filename" value="{{ file.filename }}">
+                        <button class="button" type="submit">Create local test montage (no OpenAI API)</button>
+                    </form>
+                    <p class="small">Uses evenly spaced real source clips to test FFmpeg rendering. It does not rank best moments or generate captions.</p>
                     <form method="POST" action="/video-studio/edit">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="filename" value="{{ file.filename }}">
@@ -650,6 +656,32 @@ def analyze_video_page():
         )
         flash(message, "error")
         return redirect("/video-studio")
+
+
+@app.route("/video-studio/local-test-montage", methods=["POST"])
+def local_test_montage_page():
+    filename = request.form.get("filename", "").strip()
+    if not filename:
+        flash("No video was selected for local montage testing.", "error")
+        return redirect("/video-studio")
+
+    try:
+        result = video_editor.create_local_test_montage(filename)
+        flash(
+            "Local test montage created without OpenAI API: "
+            f"{result['edited_filename']} ({result['segments_used']} real source clips, "
+            f"{result['duration_seconds']} seconds). This smoke test uses evenly spaced "
+            "clips; it does not select best moments or generate captions.",
+            "success",
+        )
+    except ValueError as error:
+        app.logger.warning("Local montage validation error: %s", error)
+        flash(str(error), "error")
+    except Exception:
+        app.logger.exception("Local montage rendering failed")
+        flash("Local montage rendering failed. Check Railway deployment logs.", "error")
+
+    return redirect("/video-studio")
 
 
 @app.route("/video-studio/ai-edit", methods=["POST"])

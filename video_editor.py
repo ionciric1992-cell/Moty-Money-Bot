@@ -461,6 +461,61 @@ def create_ai_edited_video(filename, segments):
                     logger.exception("Could not remove temporary montage file: %s", path)
 
 
+
+def build_local_test_segments(source_duration):
+    """Build a no-AI test plan from real source time ranges spread across the video.
+
+    This is an editor/FFmpeg smoke test, not an AI best-moment selector.
+    No generated frames, captions, or repeated source footage are introduced.
+    """
+    duration = float(source_duration)
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("The source video has an invalid duration.")
+
+    if duration >= 20:
+        count = 5
+        clip_length = 3.0
+        centers = [
+            duration * fraction
+            for fraction in (0.12, 0.31, 0.50, 0.69, 0.88)
+        ]
+    elif duration >= 6:
+        count = 2
+        clip_length = min(3.0, duration * 0.35)
+        centers = [duration * 0.25, duration * 0.75]
+    else:
+        count = 1
+        clip_length = duration
+        centers = [duration / 2.0]
+
+    segments = []
+    for center in centers[:count]:
+        length = min(clip_length, duration)
+        start = max(0.0, min(duration - length, center - length / 2.0))
+        end = min(duration, start + length)
+        segments.append({
+            "start": round(start, 3),
+            "end": round(end, 3),
+            "caption": "",
+        })
+
+    segments.sort(key=lambda item: item["start"])
+    validated, _ = _validate_ai_segments(segments, duration)
+    return validated
+
+
+def create_local_test_montage(filename):
+    """Render an evenly spaced real-footage montage without any OpenAI/API call."""
+    initialize_editor()
+    input_path = validate_video(filename)
+    source_duration, _ = _probe_video(input_path)
+    segments = build_local_test_segments(source_duration)
+    result = create_ai_edited_video(filename, segments)
+    result["edit_mode"] = "local_no_ai_evenly_spaced_source_segments"
+    result["ai_api_used"] = False
+    return result
+
+
 def list_edited_videos():
     initialize_editor()
     results = []
