@@ -16,6 +16,47 @@ class ValidateAISegmentsTests(unittest.TestCase):
         self.assertIn("boxcolor=black@0.72", caption_filter)
         self.assertIn("y=h*0.64", caption_filter)
 
+    def test_montage_caption_deduplication_is_case_insensitive_and_keeps_first(self):
+        import video_editor
+
+        segments = video_editor._deduplicate_montage_captions([
+            {"start": 0, "end": 2, "caption": "Move with control"},
+            {"start": 3, "end": 5, "caption": "move WITH control"},
+            {"start": 6, "end": 8, "caption": "Balance"},
+            {"start": 9, "end": 11, "caption": "Balance"},
+        ])
+        self.assertEqual(
+            [item["caption"] for item in segments],
+            ["Move with control", "", "Balance", ""],
+        )
+        self.assertEqual(len(segments), 4)
+        self.assertEqual(segments[1]["start"], 3)
+
+    def test_caption_timeline_excludes_crossfade_overlap(self):
+        import video_editor
+
+        timeline = video_editor._montage_caption_timeline(
+            [2.0, 2.0, 2.0],
+            ["cap0.txt", "cap1.txt", "cap2.txt"],
+            0.2,
+        )
+        self.assertEqual(timeline, [
+            ("cap0.txt", 0.0, 1.9),
+            ("cap1.txt", 2.0, 3.9),
+            ("cap2.txt", 4.0, 6.0),
+        ])
+
+    def test_final_caption_filter_enables_each_caption_only_in_its_window(self):
+        import video_editor
+
+        result = video_editor._build_final_montage_video_filter(
+            ["first.txt", "second.txt"], [2.0, 2.0], 0.2
+        )
+        self.assertEqual(result.count("drawtext="), 2)
+        self.assertIn("enable='between(t,0.000,1.900)'", result)
+        self.assertIn("enable='between(t,2.000,4.000)'", result)
+        self.assertIn("scale=1080:1920", result)
+
     def test_valid_segments_keep_caption(self):
         segments, total = _validate_ai_segments(
             [{"start": 1, "end": 3, "caption": "Visible outfit"}],
