@@ -298,10 +298,10 @@ def _deduplicate_montage_captions(segments):
     result = []
     for segment in segments:
         item = dict(segment)
-        caption = re.sub(r"\\s+", " ", str(item.get("caption", "") or "")).strip()
+        caption = re.sub(r"\s+", " ", str(item.get("caption", "") or "")).strip()
         # Compare captions after removing case, punctuation, and formatting
         # differences so visually identical text is not repeated.
-        key = re.sub(r"[\\W_]+", " ", caption.casefold()).strip()
+        key = re.sub(r"[\W_]+", " ", caption.casefold()).strip()
         if len(key) < 4 or key in seen:
             caption = ""
         else:
