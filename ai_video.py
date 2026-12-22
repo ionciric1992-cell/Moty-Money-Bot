@@ -25,6 +25,34 @@ FFPROBE_TIMEOUT = 30
 FRAME_TIMEOUT = 45
 
 
+def openai_credit_error_message(error):
+    """Return a user-safe message only for exhausted OpenAI API credits."""
+    status_code = getattr(error, "status_code", None)
+    body = getattr(error, "body", None)
+    if isinstance(body, dict):
+        details = body.get("error", body)
+        if isinstance(details, dict):
+            code = str(details.get("code", "")).lower()
+            message = str(details.get("message", "")).lower()
+        else:
+            code, message = "", str(details).lower()
+    else:
+        code, message = "", str(error).lower()
+
+    if status_code == 429 and (
+        code in {"insufficient_quota", "billing_hard_limit_reached"}
+        or "you have no credits remaining" in message
+        or "insufficient_quota" in message
+        or "billing hard limit" in message
+    ):
+        return (
+            "OpenAI API credits are exhausted. No montage was created. "
+            "Check API billing and usage before retrying; the bot will not "
+            "automatically repeat this paid request."
+        )
+    return None
+
+
 def validate_video_filename(filename):
     if not isinstance(filename, str):
         raise ValueError("Invalid filename.")
