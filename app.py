@@ -643,12 +643,12 @@ def analyze_video_page():
         app.logger.warning("AI video analysis validation error: %s", error)
         flash(str(error), "error")
         return redirect("/video-studio")
-    except Exception:
+    except Exception as error:
         app.logger.exception("AI video analysis failed")
-        flash(
-            "AI analysis failed. Check Railway deployment logs and OpenAI API configuration.",
-            "error",
+        message = ai_video.openai_credit_error_message(error) or (
+            "AI analysis failed. Check Railway deployment logs and OpenAI API configuration."
         )
+        flash(message, "error")
         return redirect("/video-studio")
 
 
@@ -725,9 +725,12 @@ def ai_edit_video_page():
     except ValueError as error:
         app.logger.warning("AI montage validation error: %s", error)
         flash(str(error), "error")
-    except Exception:
+    except Exception as error:
         app.logger.exception("AI montage creation failed")
-        flash("AI montage creation failed. Check Railway deployment logs.", "error")
+        message = ai_video.openai_credit_error_message(error) or (
+            "AI montage creation failed. Check Railway deployment logs."
+        )
+        flash(message, "error")
 
     return redirect("/video-studio")
 
