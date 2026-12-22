@@ -1443,6 +1443,43 @@ def analyze_video(filename):
                         "No unverified or repeated footage was added."
                     )
 
+        # Final short-source repair pass: the first AI plan can contain two
+        # valid, distinct anchors but still miss the rendered duration target.
+        # Repair from the validator's accepted anchors (not raw AI proposals),
+        # even when the bounded AI retry did not improve the plan. Expand only
+        # into adjacent unused source footage; never duplicate or loop clips.
+        if (
+            not edit_segments
+            and duration < 20
+            and plan_result.get("status") == "insufficient_duration"
+            and len(plan_result.get("validated_segments", [])) >= 2
+        ):
+            accepted_anchor_plan = json.dumps({
+                "segments": plan_result["validated_segments"]
+            })
+            repaired_plan = _expand_short_source_segments(
+                accepted_anchor_plan,
+                sampled_times,
+                duration,
+                target_min,
+                target_max,
+            )
+            if repaired_plan:
+                repaired_result = _validate_edit_plan(
+                    repaired_plan,
+                    sampled_times,
+                    duration,
+                    target_min_duration=required_minimum,
+                    maximum_duration=target_max,
+                    minimum_segments=required_segments,
+                    minimum_timeline_span=required_timeline_span,
+                    require_visual_signatures=duration >= 20,
+                    transition_duration=0.20 if duration < 20 else 0.0,
+                )
+                if repaired_result["status"] == "ready":
+                    plan_result = repaired_result
+                    edit_segments = repaired_result["segments"]
+
         if edit_segments:
             # Replace draft plan captions with independently generated captions.
             # The renderer receives only these frame-grounded, unique captions.
