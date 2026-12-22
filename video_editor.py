@@ -293,19 +293,17 @@ def _ai_montage_transition_duration(segment_durations):
 
 
 def _deduplicate_montage_captions(segments):
-    """Keep every selected moment captioned with unique, non-invented fallback labels."""
+    """Normalize captions and suppress repeats or unusable fragments without inventing text."""
     seen = set()
     result = []
-    for index, segment in enumerate(segments, start=1):
+    for segment in segments:
         item = dict(segment)
-        caption = re.sub(r"\\s+", " ", str(item.get("caption", "") or "")).strip()
-        key = caption.casefold()
-        # Very short labels (e.g. a lone fragment like "arm") are not useful
-        # overlays. Duplicate or missing captions get a neutral, unique label;
-        # this does not infer or invent anything about the footage.
-        if len(caption) < 4 or not key or key in seen:
-            caption = f"Moment {index}"
-            key = caption.casefold()
+        caption = re.sub(r"\s+", " ", str(item.get("caption", "") or "")).strip()
+        # Compare captions after removing case, punctuation, and formatting
+        # differences so visually identical text is not repeated.
+        key = re.sub(r"[\W_]+", " ", caption.casefold()).strip()
+        if len(key) < 4 or key in seen:
+            caption = ""
         else:
             seen.add(key)
         item["caption"] = caption

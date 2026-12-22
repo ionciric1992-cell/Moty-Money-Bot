@@ -27,14 +27,26 @@ class ValidateAISegmentsTests(unittest.TestCase):
         ])
         self.assertEqual(
             [item["caption"] for item in segments],
-            ["Move with control", "Moment 2", "Balance", "Moment 4"],
+            ["Move with control", "", "Balance", ""],
         )
         self.assertEqual(len(segments), 4)
         self.assertEqual(segments[1]["start"], 3)
-        self.assertTrue(all(item["caption"] for item in segments))
-        self.assertEqual(len({item["caption"].casefold() for item in segments}), 4)
+        self.assertEqual(segments[1]["caption"], "")
+        self.assertEqual(segments[3]["caption"], "")
 
-    def test_short_or_missing_caption_gets_unique_neutral_fallback(self):
+    def test_duplicate_caption_with_whitespace_and_punctuation_is_suppressed(self):
+        import video_editor
+
+        result = video_editor._deduplicate_montage_captions([
+            {"start": 0, "end": 2, "caption": "Standing side pose with raised leg and hands"},
+            {"start": 3, "end": 5, "caption": " standing   side pose with raised leg, and hands! "},
+        ])
+        self.assertEqual(
+            [item["caption"] for item in result],
+            ["Standing side pose with raised leg and hands", ""],
+        )
+
+    def test_short_or_missing_caption_is_suppressed_not_replaced(self):
         import video_editor
 
         result = video_editor._deduplicate_montage_captions([
@@ -44,9 +56,8 @@ class ValidateAISegmentsTests(unittest.TestCase):
         ])
         self.assertEqual(
             [item["caption"] for item in result],
-            ["Moment 1", "Moment 2", "Style"],
+            ["", "", "Style"],
         )
-        self.assertEqual(len({item["caption"].casefold() for item in result}), 3)
 
     def test_caption_timeline_excludes_crossfade_overlap(self):
         import video_editor
