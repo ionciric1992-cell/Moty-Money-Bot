@@ -1100,6 +1100,25 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(content[2]["type"], "input_image")
         self.assertTrue(content[2]["image_url"].startswith("data:image/jpeg;base64,"))
 
+    def test_too_few_moments_keeps_one_valid_anchor_in_validated_segments(self):
+        plan = """{"segments": [
+            {"start": 1.0, "end": 3.0, "caption": "Opening pose",
+             "visual_signature": "standing full body arms raised"},
+            {"start": 4.0, "end": 4.8, "caption": "Too short",
+             "visual_signature": "seated floor pose legs extended"}
+        ]}"""
+        result = _validate_edit_plan(
+            plan, [2.0, 4.5], 10.0,
+            target_min_duration=6.0, maximum_duration=7.0,
+            minimum_segments=2, minimum_timeline_span=0.35,
+            require_visual_signatures=True, transition_duration=0.20,
+        )
+        self.assertEqual(result["status"], "too_few_moments")
+        self.assertEqual(result["segments"], [])
+        self.assertEqual(len(result["validated_segments"]), 1)
+        self.assertEqual(result["validated_segments"][0]["start"], 1.0)
+        self.assertEqual(result["diagnostics"]["accepted_moments"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
