@@ -40,11 +40,13 @@ class ValidateAISegmentsTests(unittest.TestCase):
             ["cap0.txt", "cap1.txt", "cap2.txt"],
             0.2,
         )
-        self.assertEqual(timeline, [
-            ("cap0.txt", 0.0, 1.9),
-            ("cap1.txt", 1.9, 3.7),
-            ("cap2.txt", 3.7, 5.6),
+        self.assertEqual([item[0] for item in timeline], [
+            "cap0.txt", "cap1.txt", "cap2.txt",
         ])
+        expected = [(0.0, 1.9), (1.9, 3.7), (3.7, 5.6)]
+        for actual, wanted in zip(timeline, expected):
+            self.assertAlmostEqual(actual[1], wanted[0], places=6)
+            self.assertAlmostEqual(actual[2], wanted[1], places=6)
 
     def test_final_caption_filter_enables_each_caption_only_in_its_window(self):
         import video_editor
