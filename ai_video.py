@@ -533,7 +533,8 @@ def _visual_signatures_are_similar(first, second):
 def _edit_plan_result(status, segments, duration, target_min_duration=None,
                        maximum_duration=None, minimum_segments=None,
                        minimum_timeline_span=0.55, failure_reason="",
-                       rejected_candidate_counts=None, proposed_moments=0):
+                       rejected_candidate_counts=None, proposed_moments=0,
+                       rejected_candidate_details=None):
     """Return stable status and measurable selection/rejection diagnostics."""
     selected = sum(item["end"] - item["start"] for item in segments)
     midpoints = [(item["start"] + item["end"]) / 2 for item in segments]
@@ -556,6 +557,7 @@ def _edit_plan_result(status, segments, duration, target_min_duration=None,
             "required_moments": required_segments,
             "proposed_moments": proposed_moments,
             "rejected_candidate_counts": rejected_candidate_counts or {},
+            "rejected_candidate_details": rejected_candidate_details or {},
             "timeline_span_seconds": round(timeline_span, 2),
             "required_timeline_span_seconds": round(duration * minimum_timeline_span, 2),
             "failure_reason": failure_reason,
@@ -592,9 +594,12 @@ def _validate_edit_plan(
     accepted = []
     signatures = []
     rejected = {}
+    rejected_details = {}
 
-    def reject(reason):
+    def reject(reason, detail=None):
         rejected[reason] = rejected.get(reason, 0) + 1
+        if detail:
+            rejected_details[detail] = rejected_details.get(detail, 0) + 1
 
     # AI may return otherwise valid moments in arbitrary JSON order. Normalize
     # their source-time order before overlap checks; comparing a later clip to
@@ -617,8 +622,16 @@ def _validate_edit_plan(
         except (KeyError, TypeError, ValueError):
             reject("missing_or_invalid_timestamps")
             continue
-        if not (0 <= start < end <= duration and minimum <= end - start <= 5.0):
-            reject("outside_source_or_invalid_duration")
+        if not (0 <= start < end <= duration):
+            detail = "source_bounds_violation" if start < 0 or end > duration else "invalid_timestamp_order"
+            reject("outside_source_or_invalid_duration", detail)
+            continue
+        segment_duration = end - start
+        if segment_duration < minimum:
+            reject("outside_source_or_invalid_duration", "segment_too_short")
+            continue
+        if segment_duration > 5.0:
+            reject("outside_source_or_invalid_duration", "segment_too_long")
             continue
         if not any(start <= stamp <= end for stamp in sampled_times):
             reject("no_sampled_frame_inside_segment")
@@ -653,6 +666,7 @@ def _validate_edit_plan(
             maximum_duration, required, minimum_timeline_span,
             failure_reason=f"All {len(considered)} proposed moments were rejected ({summary}).",
             rejected_candidate_counts=rejected, proposed_moments=len(proposed),
+            rejected_candidate_details=rejected_details,
         )
 
     if len(accepted) < required:
@@ -665,6 +679,7 @@ def _validate_edit_plan(
             maximum_duration, required, minimum_timeline_span,
             failure_reason=reason, rejected_candidate_counts=rejected,
             proposed_moments=len(proposed),
+            rejected_candidate_details=rejected_details,
         )
 
     if duration < 20:
