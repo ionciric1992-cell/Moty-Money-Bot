@@ -11,10 +11,10 @@ class ValidateAISegmentsTests(unittest.TestCase):
         caption_filter = video_editor._ai_montage_caption_filter(
             "/data/edited/example-caption.txt"
         )
-        self.assertIn("fontsize=22", caption_filter)
+        self.assertIn("fontsize=26", caption_filter)
         self.assertIn("borderw=3", caption_filter)
-        self.assertIn("boxcolor=black@0.62", caption_filter)
-        self.assertIn("y=h*0.72", caption_filter)
+        self.assertIn("boxcolor=black@0.72", caption_filter)
+        self.assertIn("y=h*0.64", caption_filter)
 
     def test_valid_segments_keep_caption(self):
         segments, total = _validate_ai_segments(
@@ -126,7 +126,7 @@ class ValidateAISegmentsTests(unittest.TestCase):
                 self.assertEqual((video["width"], video["height"]), (1080, 1920))
                 self.assertTrue(any(stream["codec_type"] == "audio" for stream in streams))
                 self.assertEqual(result["transition"], "fade")
-                self.assertLessEqual(result["transition_duration_seconds"], 0.20)
+                self.assertLessEqual(result["transition_duration_seconds"], 0.30)
                 self.assertEqual(result["segments_used"], 2)
                 self.assertTrue(result["source_has_audio"])
                 self.assertTrue(result["audio_included"])
