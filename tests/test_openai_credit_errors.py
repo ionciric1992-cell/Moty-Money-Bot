@@ -19,13 +19,12 @@ class OpenAICreditErrorTests(unittest.TestCase):
         self.assertIn("will not", message)
 
     def test_detects_credit_exhaustion_from_error_text(self):
-        error = SimpleNamespace(
-            status_code=429,
-            body=None,
-            __str__=lambda self: "You have no credits remaining",
-        )
+        class APIError(Exception):
+            status_code = 429
+            body = None
+
         message = openai_credit_error_message(
-            RuntimeError("429 You have no credits remaining")
+            APIError("429 You have no credits remaining")
         )
         self.assertIsNotNone(message)
         self.assertIn("No montage was created", message)
