@@ -218,7 +218,7 @@ class ValidateAISegmentsTests(unittest.TestCase):
                     capture_output=True, text=True, check=True, timeout=30,
                 )
                 peak_match = __import__("re").search(
-                    r"max_volume:\s*(-?\d+(?:\.\\d+)?) dB",
+                    r"max_volume:\s*(-?\d+(?:\.\d+)?) dB",
                     audio_check.stderr,
                 )
                 self.assertIsNotNone(peak_match, audio_check.stderr)
