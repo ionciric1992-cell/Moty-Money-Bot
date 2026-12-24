@@ -309,7 +309,7 @@ def _verify_ai_montage_audio_true_peak(path, ceiling_db=-1.10):
         logger.error("Could not measure final montage true peak: %s", getattr(exc, "stderr", ""))
         raise ValueError("Could not verify the final montage audio true peak.") from exc
 
-    match = re.search(r"True peak:\\s*(-?\\d+(?:\\.\\d+)?) dBFS", result.stderr)
+    match = re.search(r"True peak:\s*Peak:\s*(-?\d+(?:\.\d+)?) dBFS", result.stderr)
     if not match:
         logger.error("FFmpeg ebur128 true-peak result was not found: %s", result.stderr[-4000:])
         raise ValueError("FFmpeg did not report a measurable true peak for the final montage audio.")
