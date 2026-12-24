@@ -82,8 +82,8 @@ class ValidateAISegmentsTests(unittest.TestCase):
             ["first.txt", "second.txt"], [2.0, 2.0], 0.2
         )
         self.assertEqual(result.count("drawtext="), 2)
-        self.assertIn("enable='between(t,0.000,1.900)'", result)
-        self.assertIn("enable='between(t,1.900,3.800)'", result)
+        self.assertIn("enable='gte(t,0.000)*lt(t,1.900)'", result)
+        self.assertIn("enable='gte(t,1.900)*lt(t,3.800)'", result)
         self.assertIn("scale=1080:1920", result)
 
     def test_valid_segments_keep_caption(self):
