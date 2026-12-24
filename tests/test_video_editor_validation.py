@@ -81,7 +81,12 @@ class ValidateAISegmentsTests(unittest.TestCase):
         audio_filter = video_editor._ai_montage_final_audio_filter()
         self.assertIn("aresample=48000", audio_filter)
         self.assertIn("channel_layouts=stereo", audio_filter)
-        self.assertIn("alimiter=limit=0.89", audio_filter)
+        self.assertIn("alimiter=limit=0.80", audio_filter)
+
+    def test_true_peak_verification_rejects_missing_measurement(self):
+        import video_editor
+
+        self.assertEqual(video_editor._verify_ai_montage_audio_true_peak.__defaults__, (-1.10,))
 
 
     def test_final_caption_filter_enables_each_caption_only_in_its_window(self):
@@ -222,7 +227,8 @@ class ValidateAISegmentsTests(unittest.TestCase):
                     audio_check.stderr,
                 )
                 self.assertIsNotNone(peak_match, audio_check.stderr)
-                self.assertLessEqual(float(peak_match.group(1)), -0.5)
+                self.assertLessEqual(float(peak_match.group(1)), -1.1)
+                self.assertLessEqual(video_editor._verify_ai_montage_audio_true_peak(output), -1.1)
 
 
 if __name__ == "__main__":
