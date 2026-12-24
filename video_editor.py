@@ -286,12 +286,40 @@ def _ai_montage_caption_filter(caption_path):
 
 
 def _ai_montage_final_audio_filter():
-    """Normalize final montage audio and limit peaks before AAC encoding."""
+    """Apply a conservative pre-AAC ceiling to leave room for codec overshoot."""
     return (
         "aresample=48000,"
         "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
-        "alimiter=limit=0.89:level=disabled"
+        "alimiter=limit=0.80:level=disabled"
     )
+
+
+def _verify_ai_montage_audio_true_peak(path, ceiling_db=-1.10):
+    """Measure decoded AAC true peak; reject outputs that exceed the safety ceiling."""
+    command = [
+        "ffmpeg", "-hide_banner", "-nostats", "-i", str(path),
+        "-filter_complex", "ebur128=peak=true", "-f", "null", "-",
+    ]
+    try:
+        result = subprocess.run(
+            command, capture_output=True, text=True, errors="replace",
+            timeout=60, check=True,
+        )
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+        logger.error("Could not measure final montage true peak: %s", getattr(exc, "stderr", ""))
+        raise ValueError("Could not verify the final montage audio true peak.") from exc
+
+    match = re.search(r"True peak:\\s*(-?\\d+(?:\\.\\d+)?) dBFS", result.stderr)
+    if not match:
+        logger.error("FFmpeg ebur128 true-peak result was not found: %s", result.stderr[-4000:])
+        raise ValueError("FFmpeg did not report a measurable true peak for the final montage audio.")
+    measured_db = float(match.group(1))
+    if measured_db > ceiling_db:
+        raise ValueError(
+            f"Final montage audio true peak is {measured_db:.2f} dBFS; "
+            f"maximum allowed is {ceiling_db:.2f} dBFS."
+        )
+    return measured_db
 
 
 def _ai_montage_transition_duration(segment_durations):
@@ -511,6 +539,8 @@ def create_ai_edited_video(filename, segments):
         actual_duration, output_has_audio = _probe_video(temporary_output)
         if has_audio and not output_has_audio:
             raise ValueError("The montage was created but its audio track is missing.")
+        if has_audio:
+            _verify_ai_montage_audio_true_peak(temporary_output)
         expected_duration = sum(segment_durations)
         if len(segment_paths) > 1:
             expected_duration -= fade_duration * (len(segment_paths) - 1)
