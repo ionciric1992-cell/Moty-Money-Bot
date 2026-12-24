@@ -75,6 +75,15 @@ class ValidateAISegmentsTests(unittest.TestCase):
             self.assertAlmostEqual(actual[1], wanted[0], places=6)
             self.assertAlmostEqual(actual[2], wanted[1], places=6)
 
+    def test_final_montage_audio_filter_limits_peak_before_aac(self):
+        import video_editor
+
+        audio_filter = video_editor._ai_montage_final_audio_filter()
+        self.assertIn("aresample=48000", audio_filter)
+        self.assertIn("channel_layouts=stereo", audio_filter)
+        self.assertIn("alimiter=limit=0.89", audio_filter)
+
+
     def test_final_caption_filter_enables_each_caption_only_in_its_window(self):
         import video_editor
 
@@ -165,7 +174,7 @@ class ValidateAISegmentsTests(unittest.TestCase):
                     "-f", "lavfi", "-i", "testsrc2=size=320x568:rate=30",
                     "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
                     "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", str(source),
+                    "-af", "volume=6", "-c:a", "aac", str(source),
                 ],
                 check=True,
                 timeout=30,
@@ -200,6 +209,20 @@ class ValidateAISegmentsTests(unittest.TestCase):
                 self.assertEqual(result["segments_used"], 2)
                 self.assertTrue(result["source_has_audio"])
                 self.assertTrue(result["audio_included"])
+
+                audio_check = subprocess.run(
+                    [
+                        "ffmpeg", "-hide_banner", "-nostats", "-i", str(output),
+                        "-af", "volumedetect", "-f", "null", "-",
+                    ],
+                    capture_output=True, text=True, check=True, timeout=30,
+                )
+                peak_match = __import__("re").search(
+                    r"max_volume:\s*(-?\d+(?:\.\d+)?) dB",
+                    audio_check.stderr,
+                )
+                self.assertIsNotNone(peak_match, audio_check.stderr)
+                self.assertLessEqual(float(peak_match.group(1)), -0.5)
 
 
 if __name__ == "__main__":
