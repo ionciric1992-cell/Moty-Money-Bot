@@ -332,7 +332,7 @@ def _build_final_montage_video_filter(caption_paths, segment_durations, fade_dur
         segment_durations, caption_paths, fade_duration
     ):
         video_filter += "," + _ai_montage_caption_filter(caption_path)
-        video_filter += ":enable='between(t,{:.3f},{:.3f})'".format(start, end)
+        video_filter += ":enable='gte(t,{:.3f})*lt(t,{:.3f})'".format(start, end)
     return video_filter
 
 
