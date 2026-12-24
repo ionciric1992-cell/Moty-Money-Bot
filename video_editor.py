@@ -285,6 +285,15 @@ def _ai_montage_caption_filter(caption_path):
     )
 
 
+def _ai_montage_final_audio_filter():
+    """Normalize final montage audio and limit peaks before AAC encoding."""
+    return (
+        "aresample=48000,"
+        "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+        "alimiter=limit=0.89:level=disabled"
+    )
+
+
 def _ai_montage_transition_duration(segment_durations):
     """Use a slightly longer, bounded video/audio crossfade for cleaner cuts."""
     if not segment_durations:
@@ -488,7 +497,12 @@ def create_ai_edited_video(filename, segments):
                 "-pix_fmt", "yuv420p", "-r", "30", "-threads", "1",
             ])
             if has_audio:
-                final_command.extend(["-c:a", "copy"])
+                # Apply a final limiter after all crossfades; copying intermediate
+                # audio bypassed this safety stage and could retain transition peaks.
+                final_command.extend([
+                    "-af", _ai_montage_final_audio_filter(),
+                    "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+                ])
             final_command.extend(["-movflags", "+faststart", str(temporary_output)])
             _run_ffmpeg(final_command, temporary_output)
         actual_duration, output_has_audio = _probe_video(temporary_output)
