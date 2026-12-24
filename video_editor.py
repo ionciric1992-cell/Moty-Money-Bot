@@ -429,7 +429,10 @@ def create_ai_edited_video(filename, segments):
                 "-pix_fmt", "yuv420p", "-r", "30", "-threads", "1",
             ])
             if has_audio:
-                single_command.extend(["-c:a", "aac", "-b:a", "160k"])
+                single_command.extend([
+                    "-af", _ai_montage_final_audio_filter(),
+                    "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+                ])
             single_command.extend(["-movflags", "+faststart", str(temporary_output)])
             _run_ffmpeg(single_command, temporary_output)
         else:
