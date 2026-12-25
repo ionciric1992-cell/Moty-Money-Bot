@@ -1,0 +1,60 @@
+import unittest
+
+from ai_video import (
+    _is_complete_montage_caption,
+    _validate_final_montage_captions,
+)
+
+
+class MontageCaptionFinalValidationTests(unittest.TestCase):
+    def test_rejects_incomplete_body_part_conjunction(self):
+        self.assertFalse(
+            _is_complete_montage_caption(
+                "Standing with one leg extended forward and arms"
+            )
+        )
+
+    def test_accepts_complete_caption_with_body_part_detail(self):
+        self.assertTrue(
+            _is_complete_montage_caption(
+                "Standing with one leg extended"
+            )
+        )
+        self.assertTrue(
+            _is_complete_montage_caption(
+                "Seated pose with arms raised"
+            )
+        )
+
+    def test_rejects_caption_cut_off_at_length_limit(self):
+        self.assertFalse(
+            _is_complete_montage_caption(
+                "Standing with one leg extended forward and arms extended overhead"
+            )
+        )
+
+    def test_final_gate_rejects_empty_caption_without_fallback(self):
+        with self.assertRaisesRegex(ValueError, "segment 2"):
+            _validate_final_montage_captions([
+                {"caption": "Standing pose"},
+                {"caption": ""},
+            ])
+
+    def test_final_gate_rejects_exact_and_semantic_duplicates(self):
+        with self.assertRaisesRegex(ValueError, "segments 1 and 2"):
+            _validate_final_montage_captions([
+                {"caption": "Back-facing pole climb"},
+                {"caption": "Pole climb from behind"},
+            ])
+
+    def test_final_gate_allows_distinct_pose_descriptions_with_shared_topic(self):
+        segments = [
+            {"caption": "Standing side pose"},
+            {"caption": "Seated floor position"},
+            {"caption": "Raised leg extension"},
+        ]
+        self.assertIs(_validate_final_montage_captions(segments), segments)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -374,6 +374,49 @@ def _next_neutral_montage_caption(previous_captions):
     return "Visible moment"
 
 
+
+_CAPTION_INCOMPLETE_BODY_PART_TAIL = re.compile(
+    r"\b(?:and|with)\s+(?:the\s+)?"
+    r"(?:arms|hands|legs|feet|knees|elbows|shoulders|fingers|toes)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _is_complete_montage_caption(value):
+    """Reject empty, truncated, or obviously unfinished caption fragments."""
+    caption = _clean_montage_caption(value, limit=48)
+    words = caption.split()
+    if not caption or len(words) < 2 or len(words) > 6:
+        return False
+    if words[0].casefold().strip(".,!?;:") in _CAPTION_DANGLING_STARTS:
+        return False
+    if words[-1].casefold().strip(".,!?;:") in _CAPTION_DANGLING_ENDINGS:
+        return False
+    # Catches a known incomplete construction such as
+    # "Standing with one leg extended forward and arms".
+    if _CAPTION_INCOMPLETE_BODY_PART_TAIL.search(caption):
+        return False
+    return True
+
+
+def _validate_final_montage_captions(segments):
+    """Fail closed before rendering if any final caption is invalid or repeated."""
+    captions = [str(segment.get("caption") or "").strip() for segment in segments]
+    for index, caption in enumerate(captions, start=1):
+        if not _is_complete_montage_caption(caption):
+            raise ValueError(
+                f"Montage caption validation failed for segment {index}: "
+                "caption is empty, incomplete, or outside the allowed length."
+            )
+        for previous_index, previous in enumerate(captions[:index - 1], start=1):
+            if _captions_are_too_similar(caption, previous):
+                raise ValueError(
+                    f"Montage caption validation failed for segments "
+                    f"{previous_index} and {index}: duplicate or similar captions."
+                )
+    return segments
+
+
 def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
     """Generate one frame-grounded caption per segment and enforce uniqueness."""
     result = [dict(segment) for segment in segments]
@@ -1536,6 +1579,7 @@ def analyze_video(filename):
             edit_segments = _generate_distinct_montage_captions(
                 edit_segments, frames, client
             )
+            edit_segments = _validate_final_montage_captions(edit_segments)
 
         return {
             "filename": filename,
