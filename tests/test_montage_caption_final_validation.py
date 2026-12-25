@@ -1,12 +1,24 @@
 import unittest
 
 from ai_video import (
+    _build_caption_retry_instruction,
     _is_complete_montage_caption,
     _validate_final_montage_captions,
 )
 
 
 class MontageCaptionFinalValidationTests(unittest.TestCase):
+    def test_retry_instruction_names_rejected_candidates_and_distinct_visual_focus(self):
+        instruction = _build_caption_retry_instruction(
+            ["Standing side pose"],
+            ["Standing side position with raised knee"],
+            "duplicate_or_semantically_similar",
+        )
+        self.assertIn("Rejected candidates for this segment", instruction)
+        self.assertIn("Standing side position with raised knee", instruction)
+        self.assertIn("different clearly visible pose", instruction)
+        self.assertIn("return an empty string", instruction)
+
     def test_rejects_incomplete_body_part_conjunction(self):
         self.assertFalse(
             _is_complete_montage_caption(

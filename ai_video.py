@@ -417,6 +417,22 @@ def _validate_final_montage_captions(segments):
     return segments
 
 
+def _build_caption_retry_instruction(previous_captions, rejected_candidates, rejection_reason):
+    """Give caption retry a concrete distinct-focus target without relaxing validation."""
+    return (
+        "\\nThe previous caption attempt was rejected. "
+        f"Reason: {rejection_reason or 'invalid or too similar'}. "
+        f"Earlier accepted captions: {json.dumps(previous_captions)}. "
+        f"Rejected candidates for this segment: {json.dumps(rejected_candidates)}. "
+        "Do not merely reorder or paraphrase these phrases. Reinspect the supplied "
+        "original frames and choose a different clearly visible pose, body position, "
+        "or supported action as the visual focus. Use a complete natural English "
+        "caption of 2 to 6 words and at most 48 characters. Do not infer movement "
+        "from a still frame or add unsupported details. If the frames do not support "
+        "a genuinely distinct caption, return an empty string."
+    )
+
+
 def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
     """Generate one frame-grounded caption per segment and enforce uniqueness."""
     result = [dict(segment) for segment in segments]
@@ -429,6 +445,7 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
             if start <= float(timestamp) <= end
         ]
         caption = ""
+        rejected_candidates = []
 
         if evidence_frames:
             prompt = (
@@ -477,6 +494,7 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                     for previous in previous_captions
                 ):
                     rejection_reason = "duplicate_or_semantically_similar"
+                    rejected_candidates.append(candidate)
                 elif candidate:
                     caption = candidate
 
@@ -497,12 +515,8 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                 if caption:
                     break
 
-                prompt += (
-                    "\nThe previous answer was rejected because it was empty, "
-                    "incomplete, or too similar to an earlier caption. Reinspect "
-                    "the supplied frames and provide a different, specific, "
-                    "grammatically complete description of the visible pose. "
-                    "If the evidence cannot support one, return an empty string."
+                prompt += _build_caption_retry_instruction(
+                    previous_captions, rejected_candidates, rejection_reason
                 )
 
         if not caption:
