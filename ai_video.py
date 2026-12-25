@@ -514,7 +514,9 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                 if caption:
                     break
 
-                prompt += _build_caption_retry_instruction(\n                    previous_captions, rejected_candidates, rejection_reason\n                )
+                prompt += _build_caption_retry_instruction(
+                    previous_captions, rejected_candidates, rejection_reason
+                )
 
         if not caption:
             logger.warning(
