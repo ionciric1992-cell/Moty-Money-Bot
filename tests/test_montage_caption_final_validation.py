@@ -67,6 +67,22 @@ class MontageCaptionFinalValidationTests(unittest.TestCase):
         ]
         self.assertIs(_validate_final_montage_captions(segments), segments)
 
+    def test_allows_distinct_pose_captions_sharing_common_action_words(self):
+        from ai_video import _captions_are_too_similar
+
+        self.assertFalse(_captions_are_too_similar(
+            "Standing with one leg raised",
+            "Standing side pose with arms extended",
+        ))
+
+    def test_still_rejects_short_rephrased_same_action(self):
+        from ai_video import _captions_are_too_similar
+
+        self.assertTrue(_captions_are_too_similar(
+            "Pole climb from behind",
+            "Back-facing pole climb",
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()
