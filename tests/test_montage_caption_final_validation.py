@@ -1,6 +1,7 @@
 import unittest
 
 from ai_video import (
+    _build_caption_retry_instruction,
     _is_complete_montage_caption,
     _validate_final_montage_captions,
 )
