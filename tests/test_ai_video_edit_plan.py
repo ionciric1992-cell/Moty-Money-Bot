@@ -878,6 +878,20 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertEqual(len(result["segments"]), 5)
 
+    def test_long_source_completion_reports_specific_candidate_rejection(self):
+        anchors = [
+            {"start": 0.5, "end": 3.5, "caption": "Opening", "visual_signature": "standing full body arms extended"},
+            {"start": 7.0, "end": 10.0, "caption": "Raised leg", "visual_signature": "one leg lifted beside pole"},
+            {"start": 14.0, "end": 17.0, "caption": "Side turn", "visual_signature": "torso turned sideways gripping pole"},
+            {"start": 22.0, "end": 25.0, "caption": "Floor pose", "visual_signature": "seated on floor legs extended"},
+        ]
+        repeated = """{\"segments\":[{\"start\":28,\"end\":31,\"caption\":\"Repeat\",\"visual_signature\":\"standing full body arms extended\"}]}"""
+        diagnostics = []
+        result = _combine_long_source_moment_completion(
+            anchors, repeated, [1, 8, 15, 23, 29], 32.4, diagnostics=diagnostics
+        )
+        self.assertIsNone(result)
+        self.assertEqual(diagnostics, ["candidate_visual_signature_too_similar"])
     def test_long_source_completion_rejects_repeated_or_unanchored_moment(self):
         anchors = [
             {"start": 0.5, "end": 3.5, "caption": "Opening", "visual_signature": "standing full body arms extended"},
