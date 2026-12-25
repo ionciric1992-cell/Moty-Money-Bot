@@ -376,8 +376,8 @@ def _next_neutral_montage_caption(previous_captions):
 
 
 _CAPTION_INCOMPLETE_BODY_PART_TAIL = re.compile(
-    r"\\b(?:and|with)\\s+(?:the\\s+)?"
-    r"(?:arms|hands|legs|feet|knees|elbows|shoulders|fingers|toes)\\s*$",
+    r"\b(?:and|with)\s+(?:the\s+)?"
+    r"(?:arms|hands|legs|feet|knees|elbows|shoulders|fingers|toes)\s*$",
     re.IGNORECASE,
 )
 
