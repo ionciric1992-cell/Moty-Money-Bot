@@ -1136,3 +1136,38 @@ class ParseAIEditPlanTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_caption_retry_recovers_from_incomplete_body_part_phrase(self):
+        from types import SimpleNamespace
+
+        class FakeResponses:
+            def __init__(self):
+                self.outputs = [
+                    "Standing with one leg extended forward and arms",
+                    "Standing side pose",
+                ]
+                self.inputs = []
+
+            def create(self, **kwargs):
+                self.inputs.append(kwargs["input"])
+                return SimpleNamespace(output_text=self.outputs.pop(0))
+
+        class FakeClient:
+            def __init__(self):
+                self.responses = FakeResponses()
+
+        with tempfile.TemporaryDirectory() as directory:
+            frame = Path(directory) / "source.jpg"
+            frame.write_bytes(b"verified source frame")
+            client = FakeClient()
+            segments = [{"start": 1.0, "end": 3.0, "caption": "", "visual_signature": "standing pose"}]
+            result = _generate_distinct_montage_captions(
+                segments, [(frame, 2.0)], client
+            )
+
+        self.assertEqual(result[0]["caption"], "Standing side pose")
+        self.assertEqual(len(client.responses.inputs), 2)
+        retry_text = client.responses.inputs[1][0]["content"][0]["text"]
+        self.assertIn("unfinished", retry_text)
+        self.assertIn("simple standalone pose phrase", retry_text)
