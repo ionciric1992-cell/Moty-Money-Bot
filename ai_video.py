@@ -445,6 +445,7 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
             if start <= float(timestamp) <= end
         ]
         caption = ""
+        rejected_candidates = []
 
         if evidence_frames:
             prompt = (
