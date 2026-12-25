@@ -29,7 +29,7 @@ class MontageCaptionFinalValidationTests(unittest.TestCase):
     def test_rejects_caption_cut_off_at_length_limit(self):
         self.assertFalse(
             _is_complete_montage_caption(
-                "Standing with one leg extended forward and arms raised"
+                "Standing with one leg extended forward and arms extended overhead"
             )
         )
 
