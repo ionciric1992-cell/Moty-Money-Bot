@@ -513,13 +513,7 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                 if caption:
                     break
 
-                prompt += (
-                    "\nThe previous answer was rejected because it was empty, "
-                    "incomplete, or too similar to an earlier caption. Reinspect "
-                    "the supplied frames and provide a different, specific, "
-                    "grammatically complete description of the visible pose. "
-                    "If the evidence cannot support one, return an empty string."
-                )
+                prompt += _build_caption_retry_instruction(\n                    previous_captions, rejected_candidates, rejection_reason\n                )
 
         if not caption:
             logger.warning(
