@@ -184,6 +184,19 @@ class ParseAIEditPlanTests(unittest.TestCase):
             [(1.0, 4.0), (7.0, 10.0)],
         )
 
+    def test_complete_pose_captions_with_more_than_six_words_are_accepted(self):
+        from ai_video import _is_complete_montage_caption
+
+        self.assertTrue(
+            _is_complete_montage_caption("Standing front pose with one arm extended")
+        )
+        self.assertTrue(
+            _is_complete_montage_caption("Seated pose gripping pole with leg raised")
+        )
+        self.assertFalse(
+            _is_complete_montage_caption("Standing with one leg extended forward and arms")
+        )
+
     def test_overlength_caption_is_rejected_without_truncation(self):
         self.assertEqual(
             _clean_montage_caption("Graceful balance with lifted leg", limit=25),
