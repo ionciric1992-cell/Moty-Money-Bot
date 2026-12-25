@@ -129,12 +129,12 @@ class AIMontageCaptionLayoutAndTransitionTests(unittest.TestCase):
         self.assertEqual(" ".join(wrapped.splitlines()), caption)
 
     def test_caption_filter_uses_larger_font_and_safe_overlay_position(self):
-        self.assertEqual(video_editor.AI_MONTAGE_CAPTION_FONT_SIZE, 26)
+        self.assertEqual(video_editor.AI_MONTAGE_CAPTION_FONT_SIZE, 52)
         with tempfile.TemporaryDirectory() as directory:
             filter_text = video_editor._ai_montage_caption_filter(
                 Path(directory) / "caption.txt"
             )
-        self.assertIn("fontsize=26", filter_text)
+        self.assertIn("fontsize=52", filter_text)
         self.assertIn("line_spacing=8", filter_text)
         self.assertIn("boxcolor=black@0.72", filter_text)
         self.assertIn("y=h*0.64", filter_text)
