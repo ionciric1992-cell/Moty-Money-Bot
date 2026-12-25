@@ -427,7 +427,7 @@ def _build_caption_retry_instruction(previous_captions, rejected_candidates, rej
         "Do not merely reorder or paraphrase these phrases. Reinspect the supplied "
         "original frames and choose a different clearly visible pose, body position, "
         "or supported action as the visual focus. Use a complete natural English "
-        "caption of 2 to 6 words and at most 48 characters. Do not infer movement "
+        "caption of 2 to 6 words and at most 48 characters. Prefer a simple standalone pose phrase, such as 'Standing side pose'. Avoid clauses joined by 'and' or 'with' that leave a body part or action unfinished. Do not infer movement "
         "from a still frame or add unsupported details. If the frames do not support "
         "a genuinely distinct caption, return an empty string."
     )
@@ -473,7 +473,7 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                 f"Segment: {start:.2f} to {end:.2f} seconds.\n"
                 f"Evidence frame timestamps: {[round(float(ts), 2) for _, ts in evidence_frames]}."
             )
-            for attempt in range(2):
+            for attempt in range(3):
                 try:
                     response = client.responses.create(
                         model=model,
@@ -489,6 +489,8 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
 
                 if not rejection_reason and not candidate:
                     rejection_reason = "empty_or_invalid_caption"
+                elif candidate and not _is_complete_montage_caption(candidate):
+                    rejection_reason = "incomplete_caption"
                 elif candidate and any(
                     _captions_are_too_similar(candidate, previous)
                     for previous in previous_captions
