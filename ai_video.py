@@ -464,7 +464,8 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
     result = [dict(segment) for segment in segments]
     previous_captions = []
 
-    for segment in result:
+    for segment_index, segment in enumerate(result):
+        segment_number = segment_index + 1
         start, end = float(segment["start"]), float(segment["end"])
         evidence_frames = [
             (path, timestamp) for path, timestamp in frames
@@ -518,14 +519,14 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                         logger.warning(
                             "montage_caption_rate_limit segment=%s attempt=%s "
                             "retry_after_seconds=%.1f; delaying next API attempt",
-                            len(previous_captions) + 1, attempt + 1, rate_limit_delay,
+                            segment_number, attempt + 1, rate_limit_delay,
                         )
                         time.sleep(rate_limit_delay)
                     elif rate_limit_delay is not None:
                         logger.warning(
                             "montage_caption_rate_limit segment=%s attempts_exhausted=true; "
                             "leaving caption empty rather than issuing more paid requests",
-                            len(previous_captions) + 1,
+                            segment_number,
                         )
 
                 if not rejection_reason and not candidate:
@@ -554,7 +555,7 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                     "montage_caption_attempt segment=%s start=%.2f end=%.2f "
                     "attempt=%s evidence_timestamps=%s raw=%r cleaned=%r "
                     "normalized=%r accepted=%s rejection_rule=%s",
-                    len(previous_captions) + 1,
+                    segment_number,
                     start,
                     end,
                     attempt + 1,
@@ -575,7 +576,7 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
         logger.warning(
             "montage_caption_segment_summary segment=%s start=%.2f end=%.2f "
             "accepted=%s final_caption=%r final_normalized=%r attempts=%s",
-            len(previous_captions) + 1,
+            segment_number,
             start,
             end,
             bool(caption),
@@ -587,7 +588,7 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
             logger.warning(
                 "montage_caption segment=%s start=%.2f end=%.2f "
                 "accepted=false fallback=empty_caption reason=no_valid_distinct_caption",
-                len(previous_captions) + 1,
+                segment_number,
                 start,
                 end,
             )
