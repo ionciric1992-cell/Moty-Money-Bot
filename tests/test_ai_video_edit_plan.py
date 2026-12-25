@@ -101,7 +101,7 @@ class ParseAIEditPlanTests(unittest.TestCase):
         captions = [item["caption"] for item in result]
         self.assertEqual(captions[0], "A visible pose")
         self.assertEqual(captions[1], "")
-        self.assertEqual(client.responses.calls, 3)
+        self.assertEqual(client.responses.calls, 4)
 
     def test_caption_prompt_prioritizes_pose_and_rejects_generic_fallbacks(self):
         from types import SimpleNamespace
@@ -129,7 +129,7 @@ class ParseAIEditPlanTests(unittest.TestCase):
             )
 
         self.assertEqual(result[0]["caption"], "")
-        self.assertEqual(client.responses.calls if hasattr(client.responses, "calls") else len(client.responses.prompts), 2)
+        self.assertEqual(client.responses.calls if hasattr(client.responses, "calls") else len(client.responses.prompts), 3)
         prompt_text = " ".join(
             part.get("text", "")
             for request in client.responses.prompts
@@ -1134,10 +1134,6 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(result["diagnostics"]["accepted_moments"], 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_caption_retry_recovers_from_incomplete_body_part_phrase(self):
         from types import SimpleNamespace
 
@@ -1171,3 +1167,7 @@ if __name__ == "__main__":
         retry_text = client.responses.inputs[1][0]["content"][0]["text"]
         self.assertIn("unfinished", retry_text)
         self.assertIn("simple standalone pose phrase", retry_text)
+
+
+if __name__ == "__main__":
+    unittest.main()
