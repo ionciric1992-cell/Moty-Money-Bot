@@ -493,6 +493,7 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                     for previous in previous_captions
                 ):
                     rejection_reason = "duplicate_or_semantically_similar"
+                    rejected_candidates.append(candidate)
                 elif candidate:
                     caption = candidate
 
