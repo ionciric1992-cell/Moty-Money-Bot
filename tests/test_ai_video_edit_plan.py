@@ -1232,3 +1232,44 @@ class ParseAIEditPlanTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OpenAICreditErrorMessageTests(unittest.TestCase):
+
+    def test_recognizes_configured_spend_limit_429(self):
+        from types import SimpleNamespace
+        from ai_video import openai_credit_error_message
+
+        error = SimpleNamespace(
+            status_code=429,
+            body={"error": {
+                "code": "rate_limit_exceeded",
+                "message": "Your API key has reached its configured spend limit.",
+            }},
+        )
+        message = openai_credit_error_message(error)
+        self.assertIsNotNone(message)
+        self.assertIn("spend limit", message.lower())
+        self.assertIn("No montage was created", message)
+
+    def test_recognizes_spend_limit_in_exception_text(self):
+        from ai_video import openai_credit_error_message
+
+        error = Exception("429 Your API key has reached its configured spend limit.")
+        error.status_code = 429
+        message = openai_credit_error_message(error)
+        self.assertIsNotNone(message)
+        self.assertIn("spend limit", message.lower())
+
+    def test_does_not_relabel_other_429_as_billing_error(self):
+        from types import SimpleNamespace
+        from ai_video import openai_credit_error_message
+
+        error = SimpleNamespace(
+            status_code=429,
+            body={"error": {
+                "code": "rate_limit_exceeded",
+                "message": "Rate limit reached for requests per minute.",
+            }},
+        )
+        self.assertIsNone(openai_credit_error_message(error))

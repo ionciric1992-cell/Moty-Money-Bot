@@ -44,11 +44,13 @@ def openai_credit_error_message(error):
         or "you have no credits remaining" in message
         or "insufficient_quota" in message
         or "billing hard limit" in message
+        or "configured spend limit" in message
+        or "spend limit" in message
     ):
         return (
-            "OpenAI API credits are exhausted. No montage was created. "
-            "Check API billing and usage before retrying; the bot will not "
-            "automatically repeat this paid request."
+            "OpenAI API credits are exhausted or a billing/spend limit has been reached. "
+            "No montage was created. Check API billing, usage, and project/org spend limits "
+            "before retrying; the bot will not automatically repeat this paid request."
         )
     return None
 
