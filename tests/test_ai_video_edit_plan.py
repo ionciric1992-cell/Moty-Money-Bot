@@ -1236,6 +1236,35 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertTrue(_is_complete_montage_caption("Standing side pose"))
 
 
+    def test_caption_logs_keep_original_segment_index_when_caption_is_empty(self):
+        import logging
+        from types import SimpleNamespace
+
+        class FakeResponses:
+            def create(self, **kwargs):
+                return SimpleNamespace(output_text="Standing side pose")
+
+        class FakeClient:
+            responses = FakeResponses()
+
+        with tempfile.TemporaryDirectory() as directory:
+            frame = Path(directory) / "source.jpg"
+            frame.write_bytes(b"verified source frame")
+            segments = [
+                {"start": 0.0, "end": 1.0, "caption": "", "visual_signature": "unclear"},
+                {"start": 1.0, "end": 3.0, "caption": "", "visual_signature": "standing"},
+            ]
+            frames = [(frame, 2.0)]
+            with self.assertLogs("ai_video", level="WARNING") as captured:
+                result = _generate_distinct_montage_captions(segments, frames, FakeClient())
+
+        logs = "\\n".join(captured.output)
+        self.assertEqual(result[0]["caption"], "")
+        self.assertEqual(result[1]["caption"], "Standing side pose")
+        self.assertIn("montage_caption_segment_summary segment=1 start=0.00", logs)
+        self.assertIn("montage_caption_attempt segment=2 start=1.00", logs)
+        self.assertIn("montage_caption_segment_summary segment=2 start=1.00", logs)
+
     def test_caption_diagnostic_normalization_is_case_and_punctuation_stable(self):
         self.assertEqual(
             _normalize_caption_diagnostic("  Standing SIDE-pose!  "),
