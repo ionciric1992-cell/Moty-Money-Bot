@@ -480,8 +480,8 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                 elif candidate:
                     caption = candidate
 
-                logger.info(
-                    "montage_caption segment=%s start=%.2f end=%.2f "
+                logger.warning(
+                    "montage_caption_attempt segment=%s start=%.2f end=%.2f "
                     "attempt=%s evidence_timestamps=%s raw=%r cleaned=%r "
                     "accepted=%s rejection_reason=%s",
                     len(previous_captions) + 1,
