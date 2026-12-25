@@ -184,9 +184,13 @@ class ParseAIEditPlanTests(unittest.TestCase):
             [(1.0, 4.0), (7.0, 10.0)],
         )
 
-    def test_caption_truncation_keeps_complete_words(self):
+    def test_overlength_caption_is_rejected_without_truncation(self):
         self.assertEqual(
             _clean_montage_caption("Graceful balance with lifted leg", limit=25),
+            "",
+        )
+        self.assertEqual(
+            _clean_montage_caption("Graceful balance", limit=25),
             "Graceful balance",
         )
 
