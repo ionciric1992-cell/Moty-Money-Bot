@@ -270,6 +270,13 @@ def _build_frame_grounded_input(prompt, frames):
     return [{"role": "user", "content": content}]
 
 
+def _normalize_caption_diagnostic(value):
+    """Return a stable diagnostic form without changing caption acceptance."""
+    return re.sub(r"\s+", " ", re.sub(
+        r"[^a-z0-9 ]+", " ", str(value or "").casefold()
+    )).strip()
+
+
 def _caption_content_words(value):
     """Normalize caption words so inflections do not disguise repeated ideas."""
     stop_words = {
@@ -446,6 +453,7 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
         ]
         caption = ""
         rejected_candidates = []
+        attempt_diagnostics = []
 
         if evidence_frames:
             prompt = (
@@ -500,10 +508,19 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                 elif candidate:
                     caption = candidate
 
+                diagnostic = {
+                    "attempt": attempt + 1,
+                    "raw": raw_candidate[:160],
+                    "cleaned": candidate[:160],
+                    "normalized": _normalize_caption_diagnostic(candidate),
+                    "accepted": bool(caption),
+                    "rejection_rule": rejection_reason or None,
+                }
+                attempt_diagnostics.append(diagnostic)
                 logger.warning(
                     "montage_caption_attempt segment=%s start=%.2f end=%.2f "
                     "attempt=%s evidence_timestamps=%s raw=%r cleaned=%r "
-                    "accepted=%s rejection_reason=%s",
+                    "normalized=%r accepted=%s rejection_rule=%s",
                     len(previous_captions) + 1,
                     start,
                     end,
@@ -511,6 +528,7 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                     [round(float(ts), 2) for _, ts in evidence_frames],
                     raw_candidate[:160],
                     candidate[:160],
+                    diagnostic["normalized"],
                     bool(caption),
                     rejection_reason or None,
                 )
@@ -521,6 +539,17 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                     previous_captions, rejected_candidates, rejection_reason
                 )
 
+        logger.warning(
+            "montage_caption_segment_summary segment=%s start=%.2f end=%.2f "
+            "accepted=%s final_caption=%r final_normalized=%r attempts=%s",
+            len(previous_captions) + 1,
+            start,
+            end,
+            bool(caption),
+            caption[:160],
+            _normalize_caption_diagnostic(caption),
+            json.dumps(attempt_diagnostics, ensure_ascii=False),
+        )
         if not caption:
             logger.warning(
                 "montage_caption segment=%s start=%.2f end=%.2f "

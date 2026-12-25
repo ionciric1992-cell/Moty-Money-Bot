@@ -2,7 +2,7 @@ import unittest
 import tempfile
 from pathlib import Path
 
-from ai_video import SHOT_DIVERSITY_GUIDANCE, _clean_montage_caption, _combine_long_source_moment_completion, _combine_short_source_anchor, _complete_long_source_moment_anchors, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar, _build_frame_grounded_input, _generate_distinct_montage_captions, FRAME_GROUNDING_GUIDANCE
+from ai_video import SHOT_DIVERSITY_GUIDANCE, _normalize_caption_diagnostic, _clean_montage_caption, _combine_long_source_moment_completion, _combine_short_source_anchor, _complete_long_source_moment_anchors, _expand_short_source_segments, _parse_edit_plan, _validate_edit_plan, _visual_signatures_are_similar, _build_frame_grounded_input, _generate_distinct_montage_captions, FRAME_GROUNDING_GUIDANCE
 
 
 class ParseAIEditPlanTests(unittest.TestCase):
@@ -1167,6 +1167,52 @@ class ParseAIEditPlanTests(unittest.TestCase):
         retry_text = client.responses.inputs[1][0]["content"][0]["text"]
         self.assertIn("unfinished", retry_text)
         self.assertIn("simple standalone pose phrase", retry_text)
+
+
+    def test_caption_retry_logs_raw_cleaned_normalized_rule_and_segment_summary(self):
+        import logging
+        from types import SimpleNamespace
+
+        class FakeResponses:
+            def __init__(self):
+                self.outputs = [
+                    "Standing with one leg extended forward and arms",
+                    "Standing side pose",
+                ]
+
+            def create(self, **kwargs):
+                return SimpleNamespace(output_text=self.outputs.pop(0))
+
+        class FakeClient:
+            def __init__(self):
+                self.responses = FakeResponses()
+
+        with tempfile.TemporaryDirectory() as directory:
+            frame = Path(directory) / "source.jpg"
+            frame.write_bytes(b"verified source frame")
+            client = FakeClient()
+            segments = [{"start": 1.0, "end": 3.0, "caption": "",
+                         "visual_signature": "standing pose"}]
+            with self.assertLogs("ai_video", level="WARNING") as captured:
+                result = _generate_distinct_montage_captions(
+                    segments, [(frame, 2.0)], client
+                )
+
+        self.assertEqual(result[0]["caption"], "Standing side pose")
+        logs = "\\n".join(captured.output)
+        self.assertIn("raw='Standing with one leg extended forward and arms'", logs)
+        self.assertIn("cleaned='Standing with one leg extended forward and arms'", logs)
+        self.assertIn("normalized='standing with one leg extended forward and arms'", logs)
+        self.assertIn("rejection_rule=incomplete_caption", logs)
+        self.assertIn("montage_caption_segment_summary", logs)
+        self.assertIn("final_caption='Standing side pose'", logs)
+        self.assertIn('"accepted": true', logs.lower())
+
+    def test_caption_diagnostic_normalization_is_case_and_punctuation_stable(self):
+        self.assertEqual(
+            _normalize_caption_diagnostic("  Standing SIDE-pose!  "),
+            "standing side pose",
+        )
 
 
 if __name__ == "__main__":
