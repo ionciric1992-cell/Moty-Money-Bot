@@ -987,32 +987,36 @@ def _combine_short_source_anchor(anchor, candidate_text, sampled_times, duration
 
 def _combine_long_source_moment_completion(existing_segments, candidate_text,
                                            sampled_times, duration,
-                                           preferred_sampled_times=None):
-    """Add exactly one real, distinct sampled moment to a validated long-source plan."""
+                                           preferred_sampled_times=None, diagnostics=None):
+    """Add one verified moment; optionally record a concise rejection reason."""
+    def reject(reason):
+        if diagnostics is not None:
+            diagnostics.append(reason)
+        return None
     try:
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", candidate_text.strip(), flags=re.I)
         payload = json.loads(cleaned)
     except (AttributeError, TypeError, json.JSONDecodeError):
-        return None
+        return reject("invalid_json")
 
     proposed = payload.get("segments") if isinstance(payload, dict) else None
     if not isinstance(proposed, list) or len(proposed) != 1:
-        return None
+        return reject("expected_one_candidate")
     candidate = proposed[0]
     if not isinstance(candidate, dict) or not 1 <= len(existing_segments) <= 6:
-        return None
+        return reject("invalid_candidate_or_anchor_count")
 
     anchors = []
     for item in existing_segments:
         try:
             start, end = float(item["start"]), float(item["end"])
         except (KeyError, TypeError, ValueError):
-            return None
+            return reject("existing_anchor_missing_or_invalid_time")
         signature = re.sub(r"[\r\n]+", " ", str(item.get("visual_signature", ""))).strip()[:100]
         if not (0 <= start < end <= duration and 3.0 <= end - start <= 5.0):
-            return None
+            return reject("existing_anchor_duration_or_bounds")
         if not any(start <= stamp <= end for stamp in sampled_times) or not signature:
-            return None
+            return reject("existing_anchor_not_frame_grounded")
         anchors.append({
             "start": start, "end": end,
             "caption": str(item.get("caption", ""))[:30],
@@ -1022,34 +1026,34 @@ def _combine_long_source_moment_completion(existing_segments, candidate_text,
     anchors.sort(key=lambda item: item["start"])
     for index, item in enumerate(anchors):
         if index and anchors[index - 1]["end"] > item["start"]:
-            return None
+            return reject("existing_anchors_overlap")
         if any(
             _visual_signatures_are_similar(item["visual_signature"], prior["visual_signature"])
             for prior in anchors[:index]
         ):
-            return None
+            return reject("existing_anchors_visually_similar")
 
     try:
         start, end = float(candidate["start"]), float(candidate["end"])
     except (KeyError, TypeError, ValueError):
-        return None
+        return reject("candidate_missing_or_invalid_time")
     signature = re.sub(
         r"[\r\n]+", " ", str(candidate.get("visual_signature", ""))
     ).strip()[:100]
     if not (0 <= start < end <= duration and 3.0 <= end - start <= 5.0):
-        return None
+        return reject("candidate_duration_or_bounds")
     if not any(start <= stamp <= end for stamp in sampled_times) or not signature:
-        return None
+        return reject("candidate_not_frame_grounded")
     preferred = [float(value) for value in (preferred_sampled_times or [])]
     if preferred and not any(start <= stamp <= end for stamp in preferred):
-        return None
+        return reject("candidate_misses_preferred_frames")
     if any(start < item["end"] and item["start"] < end for item in anchors):
-        return None
+        return reject("candidate_overlaps_existing_moment")
     if any(
         _visual_signatures_are_similar(signature, item["visual_signature"])
         for item in anchors
     ):
-        return None
+        return reject("candidate_visual_signature_too_similar")
 
     caption = re.sub(r"[\r\n]+", " ", str(candidate.get("caption", ""))).strip()[:30]
     if caption and any(_captions_are_too_similar(caption, item["caption"]) for item in anchors if item["caption"]):
