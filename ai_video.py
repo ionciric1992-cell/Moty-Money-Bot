@@ -349,11 +349,13 @@ def _captions_are_too_similar(first, second):
     sequence_similarity = difflib.SequenceMatcher(
         None, first_text, second_text
     ).ratio()
-    # Two shared content words are enough to catch reworded action phrases
-    # such as "pole climb" / "climbing on the pole", without flagging a
-    # single shared topic word such as "pole".
+    # Two shared words alone are not proof of a repeated caption: distinct
+    # poses can share common terms such as "standing", "leg", or "pole".
+    # Require meaningful set overlap for the shared-word rule. True concise
+    # paraphrases (e.g. "pole climb" / "climbing on the pole") still match
+    # because their normalized word sets substantially overlap.
     return (
-        len(shared) >= 2
+        (len(shared) >= 2 and overlap >= 0.50)
         or overlap >= 0.40
         or sequence_similarity >= 0.72
     )
