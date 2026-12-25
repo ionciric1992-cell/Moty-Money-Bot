@@ -310,15 +310,14 @@ _CAPTION_DANGLING_STARTS = {"and", "or", "but", "while", "because", "although"}
 
 
 def _clean_montage_caption(value, limit=30):
-    """Keep short captions readable and remove fragments cut at a phrase boundary."""
+    """Normalize a caption and reject overlength text instead of truncating it."""
     caption = re.sub(r"[\r\n]+", " ", str(value or "")).strip().strip("\\\"'“”")
     caption = re.sub(r"\s+", " ", caption)
+    # Truncation can silently turn a grounded sentence into an incomplete
+    # fragment. Reject it and let the bounded model retry produce a shorter
+    # complete caption; never alter the model's wording to make it fit.
     if len(caption) > limit:
-        shortened = caption[:limit + 1]
-        if " " in shortened:
-            caption = shortened.rsplit(" ", 1)[0]
-        else:
-            return ""
+        return ""
 
     words = caption.split()
     if not words:
