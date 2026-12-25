@@ -7,6 +7,7 @@ import json
 import math
 import subprocess
 import tempfile
+import time
 
 from pathlib import Path
 
@@ -443,6 +444,21 @@ def _build_caption_retry_instruction(previous_captions, rejected_candidates, rej
     )
 
 
+
+def _caption_rate_limit_retry_delay(error, attempt, max_delay=12.0):
+    """Return a bounded wait for HTTP 429, or None for other failures."""
+    if getattr(error, "status_code", None) != 429:
+        return None
+    response = getattr(error, "response", None)
+    headers = getattr(response, "headers", {}) or {}
+    retry_after = headers.get("retry-after") or headers.get("Retry-After")
+    try:
+        delay = float(retry_after)
+    except (TypeError, ValueError):
+        delay = min(2.0 ** max(0, int(attempt)), max_delay)
+    return max(0.0, min(delay, max_delay))
+
+
 def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
     """Generate one frame-grounded caption per segment and enforce uniqueness."""
     result = [dict(segment) for segment in segments]
@@ -497,6 +513,20 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                     raw_candidate = ""
                     candidate = ""
                     rejection_reason = f"model_error:{type(exc).__name__}"
+                    rate_limit_delay = _caption_rate_limit_retry_delay(exc, attempt)
+                    if rate_limit_delay is not None and attempt < 2:
+                        logger.warning(
+                            "montage_caption_rate_limit segment=%s attempt=%s "
+                            "retry_after_seconds=%.1f; delaying next API attempt",
+                            len(previous_captions) + 1, attempt + 1, rate_limit_delay,
+                        )
+                        time.sleep(rate_limit_delay)
+                    elif rate_limit_delay is not None:
+                        logger.warning(
+                            "montage_caption_rate_limit segment=%s attempts_exhausted=true; "
+                            "leaving caption empty rather than issuing more paid requests",
+                            len(previous_captions) + 1,
+                        )
 
                 if not rejection_reason and not candidate:
                     rejection_reason = "empty_or_invalid_caption"
