@@ -394,7 +394,7 @@ def _is_complete_montage_caption(value):
     """Reject empty, truncated, or obviously unfinished caption fragments."""
     caption = _clean_montage_caption(value, limit=48)
     words = caption.split()
-    if not caption or len(words) < 2 or len(words) > 6:
+    if not caption or len(words) < 2 or len(words) > 8:
         return False
     if words[0].casefold().strip(".,!?;:") in _CAPTION_DANGLING_STARTS:
         return False
@@ -435,7 +435,7 @@ def _build_caption_retry_instruction(previous_captions, rejected_candidates, rej
         "Do not merely reorder or paraphrase these phrases. Reinspect the supplied "
         "original frames and choose a different clearly visible pose, body position, "
         "or supported action as the visual focus. Use a complete natural English "
-        "caption of 2 to 6 words and at most 48 characters. Prefer a simple standalone pose phrase, such as 'Standing side pose'. Avoid clauses joined by 'and' or 'with' that leave a body part or action unfinished. Do not infer movement "
+        "caption of 2 to 8 words and at most 48 characters. Prefer a simple standalone pose phrase, such as 'Standing side pose'. Avoid clauses joined by 'and' or 'with' that leave a body part or action unfinished. Do not infer movement "
         "from a still frame or add unsupported details. If the frames do not support "
         "a genuinely distinct caption, return an empty string."
     )
@@ -470,7 +470,7 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                 "describe the visible pose in a neutral but specific complete phrase "
                 "(for example, 'Seated floor pose' or 'Standing side pose'). "
                 "Do not invent a person, appearance, clothing, action, object, or "
-                "scene. Use natural English, 2 to 6 words, at most 48 characters. "
+                "scene. Use natural English, 2 to 8 words, at most 48 characters. "
                 "The caption must be a grammatically complete standalone phrase, "
                 "not an unfinished clause or awkward fragment. Give it a distinct "
                 "visual focus from every earlier caption; do not repeat or paraphrase "
