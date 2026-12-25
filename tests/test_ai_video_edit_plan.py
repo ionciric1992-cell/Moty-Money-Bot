@@ -1208,6 +1208,17 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertIn("final_caption='Standing side pose'", logs)
         self.assertIn('"accepted": true', logs.lower())
 
+    def test_caption_cleaner_rejects_overlength_instead_of_truncating(self):
+        from ai_video import _clean_montage_caption, _is_complete_montage_caption
+
+        overlength = "Standing with one arm gripping pole and one arm extended sideward"
+        self.assertEqual(_clean_montage_caption(overlength, limit=48), "")
+        self.assertFalse(_is_complete_montage_caption(overlength))
+        self.assertEqual(_clean_montage_caption("Standing side pose", limit=48),
+                         "Standing side pose")
+        self.assertTrue(_is_complete_montage_caption("Standing side pose"))
+
+
     def test_caption_diagnostic_normalization_is_case_and_punctuation_stable(self):
         self.assertEqual(
             _normalize_caption_diagnostic("  Standing SIDE-pose!  "),
