@@ -11,7 +11,7 @@ class ValidateAISegmentsTests(unittest.TestCase):
         caption_filter = video_editor._ai_montage_caption_filter(
             "/data/edited/example-caption.txt"
         )
-        self.assertIn("fontsize=26", caption_filter)
+        self.assertIn("fontsize=52", caption_filter)
         self.assertIn("borderw=3", caption_filter)
         self.assertIn("boxcolor=black@0.72", caption_filter)
         self.assertIn("y=h*0.64", caption_filter)
