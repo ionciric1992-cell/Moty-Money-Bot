@@ -329,6 +329,26 @@ def _ai_montage_transition_duration(segment_durations):
     return min(0.30, min(float(value) for value in segment_durations) / 2.0)
 
 
+def _validate_unique_montage_captions(segments):
+    """Reject duplicate non-empty captions before rendering; never silently rewrite them."""
+    seen = set()
+    validated = []
+    for index, segment in enumerate(segments, start=1):
+        item = dict(segment)
+        caption = re.sub(r"\\s+", " ", str(item.get("caption", "") or "")).strip()
+        key = re.sub(r"[\\W_]+", " ", caption.casefold()).strip()
+        if key and key in seen:
+            raise ValueError(
+                f"AI montage caption {index} duplicates an earlier caption; "
+                "regenerate captions before rendering."
+            )
+        if key:
+            seen.add(key)
+        item["caption"] = caption
+        validated.append(item)
+    return validated
+
+
 def _deduplicate_montage_captions(segments):
     """Normalize captions and suppress repeats or unusable fragments without inventing text."""
     seen = set()
@@ -393,7 +413,7 @@ def create_ai_edited_video(filename, segments):
     input_path = validate_video(filename)
     source_duration, has_audio = _probe_video(input_path)
     selected, _ = _validate_ai_segments(segments, source_duration)
-    selected = _deduplicate_montage_captions(selected)
+    selected = _validate_unique_montage_captions(selected)
 
     output_filename = f"{uuid.uuid4().hex}.mp4"
     output_path = EDITED_DIR / output_filename
