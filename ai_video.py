@@ -689,20 +689,19 @@ def _edit_plan_result(status, segments, duration, target_min_duration=None,
 
 
 EDIT_PLAN_JSON_CONTRACT = (
-    "STRICT OUTPUT SCHEMA: Return JSON only, with a top-level object containing "
-    "a segments array. Every segment MUST use numeric start and end keys exactly; "
-    "do not use start_time, end_time, timestamps, or alternate key names. "
-    "Each segment may also contain caption and visual_signature strings. "
-    "Example: {\\"segments\\":[{\\"start\\":1.25,\\"end\\":3.50,"
-    "\\"caption\\":\\"Standing side pose\\","
-    "\\"visual_signature\\":\\"Frame-grounded pose\\\\"}]}. "
-    "Never infer or substitute timestamps; use only supplied sampled-frame evidence."
+    'STRICT OUTPUT SCHEMA: Return JSON only, with a top-level object containing '
+    'a segments array. Every segment MUST use numeric start and end keys exactly; '
+    'do not use start_time, end_time, timestamps, or alternate key names. '
+    'Each segment may also contain caption and visual_signature strings. '
+    'Example: {"segments":[{"start":1.25,"end":3.50,"caption":"Standing side pose",'
+    '"visual_signature":"Frame-grounded pose"}]}. '
+    'Never infer or substitute timestamps; use only supplied sampled-frame evidence.'
 )
 
 
 def _append_edit_plan_json_contract(prompt):
     """Repeat the exact plan schema in every plan retry/completion request."""
-    return f"{prompt}\\n\\n{EDIT_PLAN_JSON_CONTRACT}"
+    return f"{prompt}\n\n{EDIT_PLAN_JSON_CONTRACT}"
 
 
 def _validate_edit_plan(
