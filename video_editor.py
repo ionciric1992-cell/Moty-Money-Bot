@@ -335,8 +335,8 @@ def _validate_unique_montage_captions(segments):
     validated = []
     for index, segment in enumerate(segments, start=1):
         item = dict(segment)
-        caption = re.sub(r"\\s+", " ", str(item.get("caption", "") or "")).strip()
-        key = re.sub(r"[\\W_]+", " ", caption.casefold()).strip()
+        caption = re.sub(r"\s+", " ", str(item.get("caption", "") or "")).strip()
+        key = re.sub(r"[\W_]+", " ", caption.casefold()).strip()
         if key and key in seen:
             raise ValueError(
                 f"AI montage caption {index} duplicates an earlier caption; "
