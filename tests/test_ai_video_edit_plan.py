@@ -1320,6 +1320,20 @@ class OpenAICreditErrorMessageTests(unittest.TestCase):
         self.assertIsNone(openai_credit_error_message(error))
 
 
+class StrictAIPlanPromptContractTests(unittest.TestCase):
+    def test_retry_contract_requires_exact_numeric_start_end_keys(self):
+        from ai_video import EDIT_PLAN_JSON_CONTRACT, _append_edit_plan_json_contract
+
+        prompt = _append_edit_plan_json_contract("Return corrected JSON.")
+        self.assertIn('"start"', prompt)
+        self.assertIn('"end"', prompt)
+        self.assertIn("numeric start and end keys exactly", prompt)
+        self.assertIn("do not use start_time, end_time", prompt)
+        self.assertIn("Never infer or substitute timestamps", prompt)
+        self.assertTrue(prompt.startswith("Return corrected JSON."))
+        self.assertIn(EDIT_PLAN_JSON_CONTRACT, prompt)
+
+
 class StrictAITimestampParsingTests(unittest.TestCase):
     def _validate(self, raw):
         from ai_video import _validate_edit_plan
