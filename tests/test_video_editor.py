@@ -139,6 +139,25 @@ class AIMontageCaptionLayoutAndTransitionTests(unittest.TestCase):
         self.assertIn("boxcolor=black@0.72", filter_text)
         self.assertIn("y=h*0.64", filter_text)
 
+
+    def test_final_caption_filter_has_segment_bounds_and_short_fades(self):
+        with tempfile.TemporaryDirectory() as directory:
+            caption_path = Path(directory) / "caption.txt"
+            filter_text = video_editor._build_final_montage_video_filter(
+                [caption_path], [2.0], 0.20
+            )
+        self.assertIn("enable='gte(t,0.000)*lt(t,2.000)'", filter_text)
+        self.assertIn("alpha='if(lt(t,0.000+0.120)", filter_text)
+        self.assertIn("gt(t,2.000-0.120)", filter_text)
+
+    def test_caption_fade_is_bounded_for_short_timeline_windows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            filter_text = video_editor._build_final_montage_video_filter(
+                [Path(directory) / "caption.txt"], [0.30], 0.10
+            )
+        self.assertIn("alpha='if(lt(t,0.000+0.075)", filter_text)
+        self.assertIn("gt(t,0.300-0.075)", filter_text)
+
     def test_transition_is_longer_but_bounded_for_normal_segments(self):
         self.assertEqual(
             video_editor._ai_montage_transition_duration([3.0, 3.0, 2.5]),
