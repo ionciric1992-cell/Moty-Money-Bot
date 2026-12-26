@@ -1184,6 +1184,8 @@ class ParseAIEditPlanTests(unittest.TestCase):
         retry_text = client.responses.inputs[1][0]["content"][0]["text"]
         self.assertIn("unfinished", retry_text)
         self.assertIn("simple standalone pose phrase", retry_text)
+        self.assertIn("Standing with one leg extended forward and arms", retry_text)
+        self.assertIn("Rejected candidates for this segment", retry_text)
 
 
     def test_caption_retry_logs_raw_cleaned_normalized_rule_and_segment_summary(self):
