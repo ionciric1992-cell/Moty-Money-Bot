@@ -1317,3 +1317,54 @@ class OpenAICreditErrorMessageTests(unittest.TestCase):
             }},
         )
         self.assertIsNone(openai_credit_error_message(error))
+
+
+class StrictAITimestampParsingTests(unittest.TestCase):
+    def _validate(self, raw):
+        from ai_video import _validate_edit_plan
+        return _validate_edit_plan(raw, [2.0], 10.0, minimum_segments=1)
+
+    def test_accepts_valid_json_numeric_timestamps(self):
+        result = self._validate('{"segments":[{"start":1.0,"end":3.0}]}')
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["segments"][0]["start"], 1.0)
+
+    def test_accepts_markdown_wrapped_json(self):
+        result = self._validate('\\`\\`\\`json\\n{"segments":[{"start":1,"end":3}]}\\n\\`\\`\\`')
+        self.assertEqual(result["status"], "ready")
+
+    def test_reports_missing_start_or_end_key(self):
+        result = self._validate('{"segments":[{"start":1}]}')
+        self.assertEqual(result["diagnostics"]["rejected_candidate_counts"]["missing_key"], 1)
+
+    def test_reports_null_timestamp(self):
+        result = self._validate('{"segments":[{"start":null,"end":3}]}')
+        self.assertEqual(result["diagnostics"]["rejected_candidate_counts"]["null_value"], 1)
+
+    def test_rejects_string_timestamp_as_invalid_type(self):
+        result = self._validate('{"segments":[{"start":"1","end":3}]}')
+        self.assertEqual(result["diagnostics"]["rejected_candidate_counts"]["invalid_type"], 1)
+
+    def test_rejects_boolean_timestamp_as_invalid_type(self):
+        result = self._validate('{"segments":[{"start":true,"end":3}]}')
+        self.assertEqual(result["diagnostics"]["rejected_candidate_counts"]["invalid_type"], 1)
+
+    def test_rejects_non_finite_timestamp(self):
+        result = self._validate('{"segments":[{"start":NaN,"end":3}]}')
+        self.assertEqual(result["diagnostics"]["rejected_candidate_counts"]["invalid_number"], 1)
+
+    def test_reports_source_bounds_violation(self):
+        result = self._validate('{"segments":[{"start":-1,"end":3}]}')
+        self.assertEqual(result["diagnostics"]["rejected_candidate_counts"]["out_of_bounds"], 1)
+
+    def test_logs_limited_raw_plan_and_timestamp_field_types(self):
+        with self.assertLogs("ai_video", level="WARNING") as captured:
+            self._validate('{"segments":[{"start":"1","end":3}]}')
+        logs = "\\n".join(captured.output)
+        self.assertIn("montage_ai_plan_raw_preview", logs)
+        self.assertIn("montage_ai_timestamp_fields", logs)
+        self.assertIn('"type": "str"', logs)
+
+
+if __name__ == "__main__":
+    unittest.main()
