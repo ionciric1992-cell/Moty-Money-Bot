@@ -694,8 +694,11 @@ def _validate_edit_plan(
     transition_duration=0.0, require_visual_signatures=False,
 ):
     """Validate AI plan, accounting for overlap consumed by crossfades."""
+    raw_plan = str(plan_text or "")
+    logger.warning("montage_ai_plan_raw_preview length=%s preview=%r",
+                   len(raw_plan), raw_plan[:1200])
     try:
-        cleaned = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", plan_text.strip(), flags=re.I)
+        cleaned = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", raw_plan.strip(), flags=re.I)
         payload = json.loads(cleaned)
     except (AttributeError, TypeError, json.JSONDecodeError):
         return _edit_plan_result(
@@ -740,14 +743,42 @@ def _validate_edit_plan(
         if not isinstance(item, dict):
             reject("not_an_object")
             continue
-        try:
-            start, end = float(item["start"]), float(item["end"])
-        except (KeyError, TypeError, ValueError):
-            reject("missing_or_invalid_timestamps")
+        timestamp_values = {}
+        timestamp_errors = []
+        for key in ("start", "end"):
+            if key not in item:
+                timestamp_errors.append("missing_key")
+                timestamp_values[key] = {"present": False, "type": None}
+                continue
+            value = item[key]
+            value_type = type(value).__name__
+            timestamp_values[key] = {"present": True, "type": value_type}
+            if value is None:
+                timestamp_errors.append("null_value")
+            elif isinstance(value, bool) or not isinstance(value, (int, float)):
+                timestamp_errors.append("invalid_type")
+            elif not math.isfinite(value):
+                timestamp_errors.append("invalid_number")
+        logger.warning(
+            "montage_ai_timestamp_fields proposal=%s fields=%s errors=%s",
+            len(accepted) + sum(rejected.values()) + 1,
+            json.dumps(timestamp_values, sort_keys=True),
+            sorted(set(timestamp_errors)),
+        )
+        if timestamp_errors:
+            for reason in sorted(set(timestamp_errors)):
+                reject(reason)
             continue
-        if not (0 <= start < end <= duration):
-            detail = "source_bounds_violation" if start < 0 or end > duration else "invalid_timestamp_order"
-            reject("outside_source_or_invalid_duration", detail)
+        start, end = item["start"], item["end"]
+        if not (math.isfinite(start) and math.isfinite(end)):
+            reject("invalid_number")
+            continue
+        start, end = float(start), float(end)
+        if start < 0 or end > duration:
+            reject("out_of_bounds", "source_bounds_violation")
+            continue
+        if not start < end:
+            reject("invalid_number", "invalid_timestamp_order")
             continue
         segment_duration = end - start
         if segment_duration < minimum:
