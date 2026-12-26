@@ -774,9 +774,11 @@ def _validate_edit_plan(
             reject("invalid_number")
             continue
         start, end = float(start), float(end)
-        if not (0 <= start < end <= duration):
-            detail = "source_bounds_violation" if start < 0 or end > duration else "invalid_timestamp_order"
-            reject("outside_source_or_invalid_duration", detail)
+        if start < 0 or end > duration:
+            reject("out_of_bounds", "source_bounds_violation")
+            continue
+        if not start < end:
+            reject("invalid_number", "invalid_timestamp_order")
             continue
         segment_duration = end - start
         if segment_duration < minimum:
