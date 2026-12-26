@@ -1331,7 +1331,7 @@ class StrictAITimestampParsingTests(unittest.TestCase):
         self.assertEqual(result["segments"][0]["start"], 1.0)
 
     def test_accepts_markdown_wrapped_json(self):
-        result = self._validate('```json\\n{"segments":[{"start":1,"end":3,"visual_signature":"distinct grounded pose"}]}\\n```')
+        result = self._validate("```json" + chr(10) + '{"segments":[{"start":1,"end":3,"visual_signature":"distinct grounded pose"}]}' + chr(10) + "```")
         self.assertEqual(result["status"], "ready")
 
     def test_reports_missing_start_or_end_key(self):
