@@ -363,13 +363,24 @@ def _montage_caption_timeline(segment_durations, caption_paths, fade_duration):
 
 
 def _build_final_montage_video_filter(caption_paths, segment_durations, fade_duration):
-    """Apply captions after all transitions so old text cannot ghost into the next clip."""
+    """Apply captions after transitions with bounded fade-in/out inside each clip window."""
     video_filter = "scale=1080:1920:flags=bilinear,setsar=1,format=yuv420p"
+    caption_fade = 0.12
     for caption_path, start, end in _montage_caption_timeline(
         segment_durations, caption_paths, fade_duration
     ):
+        if end - start <= 2 * caption_fade:
+            caption_fade = max(0.0, (end - start) / 4.0)
         video_filter += "," + _ai_montage_caption_filter(caption_path)
         video_filter += ":enable='gte(t,{:.3f})*lt(t,{:.3f})'".format(start, end)
+        if caption_fade:
+            # Escape expression commas for FFmpeg filtergraph parsing. Alpha
+            # reaches 1 between fades; text never fades outside its own window.
+            alpha = (
+                "if(lt(t,{start:.3f}+{fade:.3f})\\,(t-{start:.3f})/{fade:.3f}\\,"
+                "if(gt(t,{end:.3f}-{fade:.3f})\\,({end:.3f}-t)/{fade:.3f}\\,1))"
+            ).format(start=start, end=end, fade=caption_fade)
+            video_filter += ":alpha='{}'".format(alpha)
     return video_filter
 
 
