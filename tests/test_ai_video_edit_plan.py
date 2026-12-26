@@ -228,7 +228,8 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertEqual(result["diagnostics"]["rejected_candidate_counts"], {
             "missing_visual_signature": 1,
             "no_sampled_frame_inside_segment": 1,
-            "outside_source_or_invalid_duration": 2,
+            "outside_source_or_invalid_duration": 1,
+            "out_of_bounds": 1,
         })
         self.assertEqual(result["diagnostics"]["rejected_candidate_details"], {
             "segment_too_long": 1,
@@ -1325,7 +1326,7 @@ class StrictAITimestampParsingTests(unittest.TestCase):
         return _validate_edit_plan(raw, [2.0], 10.0, minimum_segments=1)
 
     def test_accepts_valid_json_numeric_timestamps(self):
-        result = self._validate('{"segments":[{"start":1.0,"end":3.0}]}')
+        result = self._validate('{"segments":[{"start":1.0,"end":3.0,"visual_signature":"distinct grounded pose"}]}')
         self.assertEqual(result["status"], "ready")
         self.assertEqual(result["segments"][0]["start"], 1.0)
 
