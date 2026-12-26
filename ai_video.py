@@ -1459,7 +1459,8 @@ def analyze_video(filename):
                 "visible moments, return {\"segments\":[]} . Return JSON only.\n"
                 f"Observed timestamps: {sampled_times}. Visual report: {report}"
             )
-            retry_prompt = _append_edit_plan_json_contract(retry_prompt)\n            retry_response = client.responses.create(model=MODEL, input=_build_frame_grounded_input(retry_prompt, frames))
+            retry_prompt = _append_edit_plan_json_contract(retry_prompt)
+            retry_response = client.responses.create(model=MODEL, input=_build_frame_grounded_input(retry_prompt, frames))
             retry_text = (retry_response.output_text or "").strip()
             plan_result = _validate_edit_plan(
                 retry_text, sampled_times, duration,
@@ -1497,7 +1498,8 @@ def analyze_video(filename):
                     f"Source duration: {duration:.2f}s. Sampled timestamps: {sampled_times}. "
                     f"Visual report: {report}"
                 )
-                completion_prompt = _append_edit_plan_json_contract(completion_prompt)\n                completion_response = client.responses.create(
+                completion_prompt = _append_edit_plan_json_contract(completion_prompt)
+                completion_response = client.responses.create(
                     model=MODEL, input=_build_frame_grounded_input(completion_prompt, frames)
                 )
                 completion_text = (completion_response.output_text or "").strip()
