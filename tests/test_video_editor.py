@@ -56,6 +56,28 @@ class ValidateAISegmentsTests(unittest.TestCase):
         self.assertEqual(len(segments[0]["caption"]), 80)
 
 
+class ValidateFinalMontageCaptionsTests(unittest.TestCase):
+    def test_rejects_repeated_caption_in_final_render_list(self):
+        segments = [
+            {"start": 1.0, "end": 3.0, "caption": "Standing side pose"},
+            {"start": 4.0, "end": 6.0, "caption": " standing SIDE-pose! "},
+        ]
+        with self.assertRaisesRegex(ValueError, "duplicates an earlier caption"):
+            video_editor._validate_unique_montage_captions(segments)
+
+    def test_keeps_unique_captions_and_empty_caption_without_inventing_text(self):
+        segments = [
+            {"start": 1.0, "end": 3.0, "caption": "Standing side pose"},
+            {"start": 4.0, "end": 6.0, "caption": ""},
+            {"start": 7.0, "end": 9.0, "caption": "Seated facing camera"},
+        ]
+        validated = video_editor._validate_unique_montage_captions(segments)
+        self.assertEqual([item["caption"] for item in validated], [
+            "Standing side pose", "", "Seated facing camera",
+        ])
+        self.assertEqual([item["start"] for item in validated], [1.0, 4.0, 7.0])
+
+
 class LocalMontageAudioRegressionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
