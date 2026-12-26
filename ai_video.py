@@ -533,6 +533,7 @@ def _generate_distinct_montage_captions(segments, frames, client, model=MODEL):
                     rejection_reason = "empty_or_invalid_caption"
                 elif candidate and not _is_complete_montage_caption(candidate):
                     rejection_reason = "incomplete_caption"
+                    rejected_candidates.append(candidate)
                 elif candidate and any(
                     _captions_are_too_similar(candidate, previous)
                     for previous in previous_captions
