@@ -1210,14 +1210,53 @@ def _complete_long_source_moment_anchors(
                 list(anchors), list(rejected_candidates), len(anchors) + 1
             )
             attempts += 1
+            candidate_diagnostics = []
+            candidate_summary = {
+                "attempt": attempts,
+                "slot": len(anchors) + 1,
+                "proposal": "unparsed",
+            }
+            try:
+                candidate_payload = json.loads(re.sub(
+                    r"^```(?:json)?\\s*|\\s*```$", "",
+                    candidate_text.strip(), flags=re.I,
+                ))
+                candidate_list = candidate_payload.get("segments") if isinstance(candidate_payload, dict) else None
+                if isinstance(candidate_list, list) and candidate_list:
+                    candidate = candidate_list[0]
+                    if isinstance(candidate, dict):
+                        candidate_summary["proposal"] = {
+                            "start": candidate.get("start"),
+                            "end": candidate.get("end"),
+                            "visual_signature": str(candidate.get("visual_signature", ""))[:160],
+                            "caption": str(candidate.get("caption", ""))[:80],
+                        }
+                    else:
+                        candidate_summary["proposal"] = "not_an_object"
+                elif isinstance(candidate_list, list):
+                    candidate_summary["proposal"] = "empty_segments"
+                else:
+                    candidate_summary["proposal"] = "missing_segments_list"
+            except (AttributeError, TypeError, json.JSONDecodeError):
+                candidate_summary["proposal"] = "invalid_json"
+
             completed_plan = _combine_long_source_moment_completion(
                 anchors, candidate_text, sampled_times, duration,
                 preferred_sampled_times=preferred_sampled_times,
+                diagnostics=candidate_diagnostics,
             )
             if completed_plan:
+                candidate_summary["result"] = "accepted"
+                logger.warning("montage_completion_candidate %s", json.dumps(candidate_summary, sort_keys=True))
                 anchors = json.loads(completed_plan)["segments"]
                 accepted = True
                 break
+            candidate_summary["result"] = "rejected"
+            candidate_summary["rejection_reason"] = (
+                candidate_diagnostics[-1] if candidate_diagnostics
+                else "rejected_without_reason"
+            )
+            logger.warning("montage_completion_candidate %s", json.dumps(candidate_summary, sort_keys=True))
             if isinstance(candidate_text, str):
                 rejected_candidates.append(candidate_text[:3000])
             else:
