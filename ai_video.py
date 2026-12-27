@@ -325,10 +325,8 @@ def _clean_montage_caption(value, limit=30):
     words = caption.split()
     if not words:
         return ""
-    if words[0].casefold().strip(".,!?;:") in _CAPTION_DANGLING_STARTS:
-        return ""
-    while words and words[-1].casefold().strip(".,!?;:") in _CAPTION_DANGLING_ENDINGS:
-        words.pop()
+    # Cleanup is formatting-only: never remove words to make an unfinished
+    # model caption appear complete. Completeness checks reject dangling tails.
     return " ".join(words).strip()
 
 
@@ -355,15 +353,34 @@ def _captions_are_too_similar(first, second):
     if first_orientations and second_orientations and first_orientations != second_orientations:
         return False
 
+    # Normalize common pose/action paraphrases before comparing. This is a
+    # deliberately small vocabulary, not a broad semantic guess.
+    aliases = {
+        "sideways": "side", "stance": "pose", "flexed": "bent",
+        "elbows": "arms", "elbow": "arm", "raised": "lifted",
+        "lowered": "down", "arms": "arm", "legs": "leg",
+    }
+    first_words = [aliases.get(word, word) for word in first_words]
+    second_words = [aliases.get(word, word) for word in second_words]
+    first_text = " ".join(first_words)
+    second_text = " ".join(second_words)
+    if first_text == second_text:
+        return True
+
+    first_set, second_set = set(first_words), set(second_words)
+    shared = first_set & second_set
     overlap = len(shared) / len(first_set | second_set)
     sequence_similarity = difflib.SequenceMatcher(
         None, first_text, second_text
     ).ratio()
-    # Two shared words alone are not proof of a repeated caption: distinct
-    # poses can share common terms such as "standing", "leg", or "pole".
-    # Require meaningful set overlap for the shared-word rule. True concise
-    # paraphrases (e.g. "pole climb" / "climbing on the pole") still match
-    # because their normalized word sets substantially overlap.
+
+    # Contrasting limb configurations describe different poses, even when
+    # generic framing words overlap heavily.
+    pose_contrasts = ({"both", "one"}, {"raised", "down"}, {"lifted", "lowered"})
+    if any(pair <= first_set | second_set and (pair & first_set) and (pair & second_set)
+           and (pair & first_set) != (pair & second_set) for pair in pose_contrasts):
+        return False
+
     return (
         (len(shared) >= 2 and overlap >= 0.50)
         or overlap >= 0.40
