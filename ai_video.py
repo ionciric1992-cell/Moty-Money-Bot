@@ -346,6 +346,15 @@ def _captions_are_too_similar(first, second):
 
     first_set, second_set = set(first_words), set(second_words)
     shared = first_set & second_set
+
+    # Different explicit body orientations are meaningful visual distinctions,
+    # even when the captions share generic terms such as standing/pose/arms.
+    orientation_terms = {"front", "side", "back", "profile", "threequarter"}
+    first_orientations = first_set & orientation_terms
+    second_orientations = second_set & orientation_terms
+    if first_orientations and second_orientations and first_orientations != second_orientations:
+        return False
+
     overlap = len(shared) / len(first_set | second_set)
     sequence_similarity = difflib.SequenceMatcher(
         None, first_text, second_text
