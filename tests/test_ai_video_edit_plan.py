@@ -1422,3 +1422,51 @@ class FinalMontageCaptionValidationTests(unittest.TestCase):
             {"caption": "Standing back pose with raised arms"},
         ]
         self.assertIs(_validate_final_montage_captions(segments), segments)
+
+
+class MontageCaptionStrictRegressionTests(unittest.TestCase):
+    """Regression cases for strict caption cleanup and pose similarity."""
+
+    def test_complete_caption_at_48_char_limit_survives_cleanup(self):
+        from ai_video import _is_complete_montage_caption
+
+        caption = "Standing side pose with both arms raised high"
+        self.assertLessEqual(len(caption), 48)
+        self.assertEqual(_clean_montage_caption(caption, limit=48), caption)
+        self.assertTrue(_is_complete_montage_caption(caption))
+
+    def test_cleanup_does_not_remove_dangling_connector(self):
+        from ai_video import _is_complete_montage_caption
+
+        caption = "Elegant knee lift while"
+        cleaned = _clean_montage_caption(caption, limit=48)
+        self.assertEqual(cleaned, caption)
+        self.assertFalse(_is_complete_montage_caption(cleaned))
+
+    def test_cleanup_does_not_rewrite_incomplete_body_position(self):
+        from ai_video import _is_complete_montage_caption
+
+        caption = "Standing with one leg extended forward and arms"
+        cleaned = _clean_montage_caption(caption, limit=48)
+        self.assertEqual(cleaned, caption)
+        self.assertFalse(_is_complete_montage_caption(cleaned))
+
+    def test_distinct_arm_positions_with_shared_pose_words_are_not_duplicates(self):
+        first = "Standing side pose with both arms raised"
+        second = "Standing side pose with one arm lowered"
+        self.assertFalse(_captions_are_too_similar(first, second))
+
+    def test_semantic_paraphrase_of_same_pose_is_rejected(self):
+        first = "Standing side pose with bent arms"
+        second = "Sideways stance with flexed elbows"
+        self.assertTrue(_captions_are_too_similar(first, second))
+
+    def test_final_validation_rejects_incomplete_caption_that_cleanup_would_shorten(self):
+        from ai_video import _validate_final_montage_captions
+
+        segments = [
+            {"caption": "Elegant knee lift while"},
+            {"caption": "Seated pose with legs extended"},
+        ]
+        with self.assertRaisesRegex(ValueError, "segment 1"):
+            _validate_final_montage_captions(segments)
