@@ -25,9 +25,15 @@ def generate_vertical_scene(prompt, duration=5):
         command = [
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
             "-threads", "1", "-i", str(source_path),
-            "-vf",
-            "scale=1080:1920:force_original_aspect_ratio=increase,"
-            "crop=1080:1920,fps=30,setsar=1,format=yuv420p",
+            "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+            "-filter_complex",
+            "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,"
+            "crop=1080:1920,fps=30,setsar=1,format=yuv420p[v];"
+            "[0:a]aresample=48000,aformat=channel_layouts=stereo[a0];"
+            "[1:a]atrim=duration=" + str(duration) + ",asetpts=PTS-STARTPTS[a1];"
+            "[a0][a1]amix=inputs=2:duration=first:dropout_transition=0,"
+            "alimiter=limit=0.95:level=disabled[a]",
+            "-map", "[v]", "-map", "[a]",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
             str(final_path),
