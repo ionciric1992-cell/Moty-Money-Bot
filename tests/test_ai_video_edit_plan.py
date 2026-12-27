@@ -1401,3 +1401,24 @@ class MontageCaptionRegressionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FinalMontageCaptionValidationTests(unittest.TestCase):
+    def test_rejects_duplicate_caption_in_adjacent_segments(self):
+        from ai_video import _validate_final_montage_captions
+
+        segments = [
+            {"caption": "Standing side pose with bent arms"},
+            {"caption": "Standing side pose with bent arms"},
+        ]
+        with self.assertRaisesRegex(ValueError, "segments 1 and 2"):
+            _validate_final_montage_captions(segments)
+
+    def test_accepts_distinct_adjacent_pose_captions(self):
+        from ai_video import _validate_final_montage_captions
+
+        segments = [
+            {"caption": "Standing side pose with bent arms"},
+            {"caption": "Standing back pose with raised arms"},
+        ]
+        self.assertIs(_validate_final_montage_captions(segments), segments)
