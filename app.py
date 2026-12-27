@@ -27,6 +27,7 @@ import accounts
 import video_upload
 import ai_video
 import ai_creative
+import ai_scene_render
 import video_editor
 from auth import register_auth
 
@@ -542,7 +543,13 @@ def creative_brief_page():
                 <p>{{ scene.prompt }}</p>
                 <p><strong>On-screen text:</strong> {{ scene.on_screen_text or "None planned" }}</p>
                 <p><strong>Transition:</strong> {{ scene.transition }}</p>
-                <p class="small">Video generation integration is being built separately; no paid generation is started by this planner.</p>
+                <form method="POST" action="/video-studio/generate-scene"
+                      onsubmit="return confirm('Paid Runway generation: estimated about $1.00 for one 5-second scene. Continue?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="prompt" value="{{ scene.prompt }}">
+                    <input type="hidden" name="duration_seconds" value="{{ scene.duration_seconds }}">
+                    <button class="button" type="submit">Generate scene MP4 (paid)</button>
+                </form>
             </div>
             {% endfor %}
         </div>
@@ -555,6 +562,35 @@ def creative_brief_page():
         source_description=source_description,
         duration_seconds=duration_seconds,
     )
+
+
+
+
+# ==================================================
+# AI SCENE GENERATION — ONE PAID RUNWAY TASK PER CLICK
+# ==================================================
+
+@app.route("/video-studio/generate-scene", methods=["POST"])
+def generate_ai_scene_page():
+    prompt = request.form.get("prompt", "").strip()
+    try:
+        duration_seconds = int(request.form.get("duration_seconds", "5"))
+        if not prompt:
+            raise ValueError("No scene prompt was provided.")
+        result = ai_scene_render.generate_vertical_scene(prompt, duration_seconds)
+        flash(
+            "Generated AI scene MP4: " + result["filename"] +
+            " (estimated provider cost: $" +
+            f"{result['estimated_cost_usd']:.2f}). Download it below; no automatic retry.",
+            "success",
+        )
+    except (ValueError, RuntimeError, TimeoutError) as error:
+        app.logger.warning("AI scene generation stopped: %s", error)
+        flash(str(error), "error")
+    except Exception:
+        app.logger.exception("Paid AI scene generation failed")
+        flash("AI scene generation failed. Check logs and provider task status; do not retry automatically.", "error")
+    return redirect("/video-studio")
 
 
 
