@@ -523,7 +523,6 @@ def creative_brief_page():
                 <select name="duration_seconds">
                     <option value="10" {% if duration_seconds == 10 %}selected{% endif %}>10 seconds / 2 scenes</option>
                     <option value="15" {% if duration_seconds == 15 %}selected{% endif %}>15 seconds / 3 scenes</option>
-                    <option value="20" {% if duration_seconds == 20 %}selected{% endif %}>20 seconds / 3 scenes</option>
                 </select>
                 <button class="button" type="submit">Generate Creative Brief</button>
             </form>
