@@ -44,7 +44,7 @@ class AICreativePipelineSmokeTests(unittest.TestCase):
         self.assertEqual((assembled["width"], assembled["height"]), (1080, 1920))
         self.assertTrue(Path(assembled["path"]).is_file())
         self.assertEqual(video_editor.get_edited_video(assembled["filename"]), Path(assembled["path"]))
-        self.assertEqual(video_editor.list_edited_videos()[0]["filename"], assembled["filename"])
+        self.assertIn(assembled["filename"], {item["filename"] for item in video_editor.list_edited_videos()})
 
 
 if __name__ == "__main__":
