@@ -155,7 +155,10 @@ class ParseAIEditPlanTests(unittest.TestCase):
                 cleaned = _clean_montage_caption(caption, limit=48)
                 self.assertEqual(cleaned, caption)
                 self.assertFalse(_is_complete_montage_caption(cleaned))
-        self.assertEqual(_clean_montage_caption("While the dancer turns"), "")
+        from ai_video import _is_complete_montage_caption
+        opening_fragment = "While the dancer turns"
+        self.assertEqual(_clean_montage_caption(opening_fragment), opening_fragment)
+        self.assertFalse(_is_complete_montage_caption(opening_fragment))
 
     def test_plan_validation_rejects_incomplete_caption_without_rewriting_it(self):
         from ai_video import _is_complete_montage_caption
