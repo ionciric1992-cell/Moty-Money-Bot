@@ -26,6 +26,7 @@ import analytics
 import accounts
 import video_upload
 import ai_video
+import ai_creative
 import video_editor
 from auth import register_auth
 
@@ -237,6 +238,7 @@ td, th { padding: 9px; border-bottom: 1px solid #4b5563; text-align: left; }
 <a href="/ideas">Ideas</a>
 <a href="/scripts">Scripts</a>
 <a href="/video-studio">Video Studio</a>
+<a href="/video-studio/creative-brief">AI Creative Studio</a>
 <a href="/accounts">Accounts</a>
 <a href="/analytics">Analytics</a>
 <a href="/login">TikTok Login</a>
