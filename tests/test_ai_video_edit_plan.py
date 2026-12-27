@@ -1381,5 +1381,23 @@ class StrictAITimestampParsingTests(unittest.TestCase):
         self.assertIn('"type": "str"', logs)
 
 
+class MontageCaptionRegressionTests(unittest.TestCase):
+
+    def test_caption_within_final_48_character_limit_survives_cleanup(self):
+        caption = "Standing side pose with bent arms"
+        self.assertLessEqual(len(caption), 48)
+        self.assertEqual(_clean_montage_caption(caption, limit=48), caption)
+
+    def test_distinct_side_and_back_poses_with_shared_words_are_not_duplicates(self):
+        side_pose = "Standing side pose with bent arms"
+        back_pose = "Standing back pose with raised arms"
+        self.assertFalse(_captions_are_too_similar(side_pose, back_pose))
+
+    def test_near_duplicate_pose_wording_is_still_rejected(self):
+        first = "Standing side pose with bent arms"
+        near_duplicate = "Standing side pose and bent arms"
+        self.assertTrue(_captions_are_too_similar(first, near_duplicate))
+
+
 if __name__ == "__main__":
     unittest.main()
