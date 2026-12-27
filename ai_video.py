@@ -339,7 +339,7 @@ def _captions_are_too_similar(first, second):
 
     # Canonicalize a small, conservative set of common pose synonyms.
     pose_aliases = {
-        "sideways": "side", "stance": "pose", "flexed": "bent",
+        "sideways": "side", "stance": "pose", "flex": "bent", "flexed": "bent",
         "elbow": "arm", "elbows": "arm", "arms": "arm",
         "raised": "raise", "lifted": "raise", "lowered": "lower",
     }
