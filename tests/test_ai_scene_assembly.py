@@ -53,5 +53,5 @@ class SceneAssemblyTests(unittest.TestCase):
             ai_scene_assembly.assemble_ai_scenes(self.names)
 
 
-if __(!name__ == "__main__"):
+if __name__ == "__main__":
     unittest.main()
