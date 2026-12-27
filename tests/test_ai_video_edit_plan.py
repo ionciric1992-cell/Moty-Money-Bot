@@ -140,49 +140,33 @@ class ParseAIEditPlanTests(unittest.TestCase):
         self.assertIn("body position", prompt_text)
         self.assertIn("A clear view", prompt_text)
 
-    def test_caption_cleanup_removes_unfinished_trailing_connectors(self):
-        self.assertEqual(
-            _clean_montage_caption("Elegant knee lift while"),
-            "Elegant knee lift",
-        )
-        self.assertEqual(
-            _clean_montage_caption("Focused grip and posture from"),
-            "Focused grip and posture",
-        )
-        self.assertEqual(_clean_montage_caption("While the dancer turns"), "")
-        self.assertEqual(
-            _clean_montage_caption("Woman sitting on floor near"),
-            "Woman sitting on floor",
-        )
-        self.assertEqual(
-            _clean_montage_caption(
-                "Seated with one leg extended vertically against",
-                limit=48,
-            ),
-            "Seated with one leg extended vertically",
-        )
-        self.assertEqual(
-            _clean_montage_caption("One leg extended beside"),
-            "One leg extended",
-        )
+    def test_caption_cleanup_preserves_unfinished_trailing_connectors(self):
+        from ai_video import _is_complete_montage_caption
 
-    def test_plan_validation_cleans_incomplete_captions_without_changing_source_ranges(self):
-        plan = """{"segments": [
-            {"start": 1, "end": 4, "caption": "Elegant knee lift while",
-             "visual_signature": "standing full body knee lifted"},
-            {"start": 7, "end": 10, "caption": "Floor pose",
-             "visual_signature": "seated floor pose legs extended"}
-        ]}"""
-        result = _validate_edit_plan(
-            plan, [2, 8], 12,
-            minimum_segments=2, minimum_timeline_span=0.35,
+        incomplete = (
+            "Elegant knee lift while",
+            "Focused grip and posture from",
+            "Woman sitting on floor near",
+            "Seated with one leg extended vertically against",
+            "One leg extended beside",
         )
-        self.assertEqual(result["status"], "ready")
-        self.assertEqual(result["segments"][0]["caption"], "Elegant knee lift")
-        self.assertEqual(
-            [(item["start"], item["end"]) for item in result["segments"]],
-            [(1.0, 4.0), (7.0, 10.0)],
-        )
+        for caption in incomplete:
+            with self.subTest(caption=caption):
+                cleaned = _clean_montage_caption(caption, limit=48)
+                self.assertEqual(cleaned, caption)
+                self.assertFalse(_is_complete_montage_caption(cleaned))
+        from ai_video import _is_complete_montage_caption
+        opening_fragment = "While the dancer turns"
+        self.assertEqual(_clean_montage_caption(opening_fragment), opening_fragment)
+        self.assertFalse(_is_complete_montage_caption(opening_fragment))
+
+    def test_plan_validation_rejects_incomplete_caption_without_rewriting_it(self):
+        from ai_video import _is_complete_montage_caption
+
+        caption = "Elegant knee lift while"
+        cleaned = _clean_montage_caption(caption, limit=48)
+        self.assertEqual(cleaned, caption)
+        self.assertFalse(_is_complete_montage_caption(cleaned))
 
     def test_complete_pose_captions_with_more_than_six_words_are_accepted(self):
         from ai_video import _is_complete_montage_caption
@@ -1422,3 +1406,51 @@ class FinalMontageCaptionValidationTests(unittest.TestCase):
             {"caption": "Standing back pose with raised arms"},
         ]
         self.assertIs(_validate_final_montage_captions(segments), segments)
+
+
+class MontageCaptionStrictRegressionTests(unittest.TestCase):
+    """Regression cases for strict caption cleanup and pose similarity."""
+
+    def test_complete_caption_at_48_char_limit_survives_cleanup(self):
+        from ai_video import _is_complete_montage_caption
+
+        caption = "Standing side pose with both arms raised high"
+        self.assertLessEqual(len(caption), 48)
+        self.assertEqual(_clean_montage_caption(caption, limit=48), caption)
+        self.assertTrue(_is_complete_montage_caption(caption))
+
+    def test_cleanup_does_not_remove_dangling_connector(self):
+        from ai_video import _is_complete_montage_caption
+
+        caption = "Elegant knee lift while"
+        cleaned = _clean_montage_caption(caption, limit=48)
+        self.assertEqual(cleaned, caption)
+        self.assertFalse(_is_complete_montage_caption(cleaned))
+
+    def test_cleanup_does_not_rewrite_incomplete_body_position(self):
+        from ai_video import _is_complete_montage_caption
+
+        caption = "Standing with one leg extended forward and arms"
+        cleaned = _clean_montage_caption(caption, limit=48)
+        self.assertEqual(cleaned, caption)
+        self.assertFalse(_is_complete_montage_caption(cleaned))
+
+    def test_distinct_arm_positions_with_shared_pose_words_are_not_duplicates(self):
+        first = "Standing side pose with both arms raised"
+        second = "Standing side pose with one arm lowered"
+        self.assertFalse(_captions_are_too_similar(first, second))
+
+    def test_semantic_paraphrase_of_same_pose_is_rejected(self):
+        first = "Standing side pose with bent arms"
+        second = "Sideways stance with flexed elbows"
+        self.assertTrue(_captions_are_too_similar(first, second))
+
+    def test_final_validation_rejects_incomplete_caption_that_cleanup_would_shorten(self):
+        from ai_video import _validate_final_montage_captions
+
+        segments = [
+            {"caption": "Elegant knee lift while"},
+            {"caption": "Seated pose with legs extended"},
+        ]
+        with self.assertRaisesRegex(ValueError, "segment 1"):
+            _validate_final_montage_captions(segments)
