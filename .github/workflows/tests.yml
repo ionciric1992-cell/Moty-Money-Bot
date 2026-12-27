@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - stability-audit-2026-12
+      - feature/ai-creative-studio
   pull_request:
     branches:
       - main
