@@ -17,7 +17,7 @@ class AICreativePipelineSmokeTests(unittest.TestCase):
         output_dir = Path(self.temp.name)
         ai_scene_render.OUTPUT_DIR = output_dir
         ai_scene_assembly.OUTPUT_DIR = output_dir
-        video_editor.EDITED_DIR = output_dir
+        video_editor.EDITED_DIR = output_dir\n        video_editor.UPLOAD_DIR = output_dir / "uploads"
 
     def test_two_mocked_runway_scenes_assemble_and_are_downloadable(self):
         def fake_download(url, destination):
