@@ -337,6 +337,15 @@ def _captions_are_too_similar(first, second):
     if not first_words or not second_words:
         return False
 
+    # Canonicalize a small, conservative set of common pose synonyms.
+    pose_aliases = {
+        "sideways": "side", "stance": "pose", "flexed": "bent",
+        "elbow": "arm", "elbows": "arm", "arms": "arm",
+        "raised": "raise", "lifted": "raise", "lowered": "lower",
+    }
+    first_words = [pose_aliases.get(word, word) for word in first_words]
+    second_words = [pose_aliases.get(word, word) for word in second_words]
+
     first_text = " ".join(first_words)
     second_text = " ".join(second_words)
     if first_text == second_text:
