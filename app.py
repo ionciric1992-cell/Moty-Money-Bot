@@ -474,6 +474,90 @@ def scripts_page():
         selected_style=selected_style,
     )
 
+
+# ==================================================
+# AI CREATIVE STUDIO — CONCEPT AND SCENE PROMPTS
+# ==================================================
+
+@app.route("/video-studio/creative-brief", methods=["GET", "POST"])
+def creative_brief_page():
+    result = None
+    style = "cinematic fashion editorial"
+    audience = "TikTok fashion and lifestyle viewers"
+    source_description = ""
+    duration_seconds = 15
+
+    if request.method == "POST":
+        style = request.form.get("style", "").strip()[:120]
+        audience = request.form.get("audience", "").strip()[:120]
+        source_description = request.form.get("source_description", "").strip()[:500]
+        try:
+            duration_seconds = int(request.form.get("duration_seconds", "15"))
+            result = ai_creative.generate_creative_brief(
+                style, audience, source_description, duration_seconds
+            )
+        except (ValueError, RuntimeError) as error:
+            flash(str(error), "error")
+        except Exception:
+            app.logger.exception("AI Creative Studio brief generation failed")
+            flash("Creative brief generation failed. Check application logs.", "error")
+
+    return page(
+        "AI Creative Studio",
+        """
+        <div class="card">
+            <h2>AI Creative Studio — Scene Planner</h2>
+            <p>Generate a concept and scene-by-scene prompts for a new TikTok fashion/lifestyle video.
+            This stage creates a storyboard, not a rendered video. Existing AI Montage remains unchanged.</p>
+            <form method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label>Video style / concept</label>
+                <input name="style" maxlength="120" value="{{ style }}" required
+                       placeholder="e.g. luxury street style, summer lookbook">
+                <label>Target audience</label>
+                <input name="audience" maxlength="120" value="{{ audience }}">
+                <label>Notes about your source (optional; AI uses this note only)</label>
+                <input name="source_description" maxlength="500" value="{{ source_description }}">
+                <label>Storyboard length</label>
+                <select name="duration_seconds">
+                    <option value="10" {% if duration_seconds == 10 %}selected{% endif %}>10 seconds / 2 scenes</option>
+                    <option value="15" {% if duration_seconds == 15 %}selected{% endif %}>15 seconds / 3 scenes</option>
+                    <option value="20" {% if duration_seconds == 20 %}selected{% endif %}>20 seconds / 3 scenes</option>
+                </select>
+                <button class="button" type="submit">Generate Creative Brief</button>
+            </form>
+            {% for category, message in get_flashed_messages(with_categories=True) %}
+            <p class="message">{{ message }}</p>
+            {% endfor %}
+        </div>
+        {% if result %}
+        <div class="card">
+            <h2>{{ result.title }}</h2>
+            <p>{{ result.concept }}</p>
+            <p><strong>Storyboard:</strong> {{ result.scenes|length }} scenes</p>
+            {% for scene in result.scenes %}
+            <div class="file-item">
+                <h3>Scene {{ scene.scene }} · {{ scene.duration_seconds }} sec</h3>
+                <p><strong>Generation prompt:</strong></p>
+                <p>{{ scene.prompt }}</p>
+                <p><strong>On-screen text:</strong> {{ scene.on_screen_text or "None planned" }}</p>
+                <p><strong>Transition:</strong> {{ scene.transition }}</p>
+                <p class="small">Video generation integration is being built separately; no paid generation is started by this planner.</p>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        <div class="card"><a class="button" href="/video-studio">Back to Video Studio</a></div>
+        """,
+        result=result,
+        style=style,
+        audience=audience,
+        source_description=source_description,
+        duration_seconds=duration_seconds,
+    )
+
+
+
 # ==================================================
 # VIDEO STUDIO — UPLOAD, ANALYSIS, VERTICAL EDITING
 # ==================================================
