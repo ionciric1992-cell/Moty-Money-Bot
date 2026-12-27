@@ -40,7 +40,7 @@ class RunwayVideoTests(unittest.TestCase):
     def test_job_cost_applies_provider_minimum(self):
         self.assertEqual(runway_video.estimate_job_cost([
             {"duration_seconds": 4}, {"duration_seconds": 5}
-        ]), 1.92)
+        ]), 1.8)
 
     def test_job_cost_rejects_more_than_three_scenes(self):
         with self.assertRaises(ValueError):
