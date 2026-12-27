@@ -28,6 +28,7 @@ import video_upload
 import ai_video
 import ai_creative
 import ai_scene_render
+import ai_scene_assembly
 import video_editor
 from auth import register_auth
 
@@ -597,6 +598,24 @@ def generate_ai_scene_page():
 # VIDEO STUDIO — UPLOAD, ANALYSIS, VERTICAL EDITING
 # ==================================================
 
+@app.route("/video-studio/assemble-ai-scenes", methods=["POST"])
+def assemble_ai_scenes_page():
+    filenames = request.form.getlist("scene_filenames")
+    try:
+        result = ai_scene_assembly.assemble_ai_scenes(filenames)
+        flash(
+            "AI scenes assembled into final vertical MP4: " + result["filename"] +
+            f" ({result['duration_seconds']} sec, {result['scenes_used']} scenes).",
+            "success",
+        )
+    except ValueError as error:
+        flash(str(error), "error")
+    except Exception:
+        app.logger.exception("AI scene assembly failed")
+        flash("AI scene assembly failed. Check application logs.", "error")
+    return redirect("/video-studio")
+
+
 @app.route("/video-studio", methods=["GET", "POST"])
 def video_studio():
     if request.method == "POST":
@@ -700,6 +719,27 @@ def video_studio():
                 {% endfor %}
             {% else %}
                 <p>No videos or photos uploaded yet.</p>
+            {% endif %}
+        </div>
+
+        <div class="card">
+            <h2>Assemble AI scenes into one TikTok video</h2>
+            <p>Select 2–3 generated scene MP4s. The assembler creates a single 1080×1920, 30 FPS MP4 and checks output dimensions and duration. Assembly uses FFmpeg and does not call an AI API. Choose AI scene clips only, not unrelated edits.</p>
+            {% if edited_files %}
+            <form method="POST" action="/video-studio/assemble-ai-scenes"
+                  onsubmit="return confirm('Assemble selected clips into one final MP4? No AI generation or extra provider cost will occur.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% for file in edited_files %}
+                <label style="display:block; margin:10px 0;">
+                    <input type="checkbox" name="scene_filenames" value="{{ file.filename }}"
+                           style="display:inline; width:auto; margin-right:8px;">
+                    {{ file.filename }} ({{ (file.size / 1024 / 1024)|round(2) }} MB)
+                </label>
+                {% endfor %}
+                <button class="button" type="submit">Assemble selected scenes</button>
+            </form>
+            {% else %}
+            <p>Generate scene MP4s first.</p>
             {% endif %}
         </div>
 
