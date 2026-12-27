@@ -10,7 +10,7 @@ from openai import OpenAI
 
 MODEL = os.getenv("OPENAI_CREATIVE_MODEL", "gpt-4.1-mini")
 MAX_SCENES = 3
-MAX_PROMPT_CHARS = 1200
+MAX_PROMPT_CHARS = 1000
 
 
 def estimate_runway_cost(scene_seconds=5, scene_count=3, price_per_second=0.20):
@@ -85,7 +85,7 @@ def generate_creative_brief(style, audience, source_description, duration_second
     ).strip()[:500]
     if not style:
         raise ValueError("Please enter a video style or theme.")
-    if not isinstance(duration_seconds, int) or duration_seconds not in (10, 15, 20):
+    if not isinstance(duration_seconds, int) or duration_seconds not in (10, 15):
         raise ValueError("Video duration must be 10, 15, or 20 seconds.")
 
     scene_count = min(MAX_SCENES, max(1, duration_seconds // 5))
