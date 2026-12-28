@@ -70,8 +70,6 @@ class VideoStudioBrowserSmokeTest(unittest.TestCase):
             self.assertIn("/app-login", page.url)
             page.locator('input[name="username"]').fill("browser-user")
             page.locator('input[name="password"]').fill("browser-password")
-            csrf = page.locator('input[name="csrf_token"]').input_value()
-            page.locator('input[name="csrf_token"]').fill(csrf)
             page.get_by_role("button", name="Log in").click()
             page.goto(f"http://127.0.0.1:{self.port}/video-studio")
 
