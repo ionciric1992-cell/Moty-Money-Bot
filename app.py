@@ -502,6 +502,21 @@ def creative_brief_page():
             app.logger.exception("AI Creative Studio brief generation failed")
             flash("Creative brief generation failed. Check application logs.", "error")
 
+    if result:
+        pending = session.get("pending_runway_confirmations", {})
+        for scene in result.get("scenes", []):
+            cost = ai_scene_render.runway_video.estimate_job_cost([{"duration_seconds": scene.get("duration_seconds", 5)}])
+            token = secrets.token_urlsafe(32)
+            pending[token] = {
+                "prompt": scene.get("prompt", ""),
+                "duration_seconds": scene.get("duration_seconds", 5),
+                "estimated_cost_usd": cost,
+                "created_at": int(time.time()),
+            }
+            scene["confirmation_token"] = token
+            scene["estimated_cost_usd"] = f"{cost:.2f}"
+        session["pending_runway_confirmations"] = pending
+
     return page(
         "AI Creative Studio",
         """
@@ -542,11 +557,10 @@ def creative_brief_page():
                 <p><strong>On-screen text:</strong> {{ scene.on_screen_text or "None planned" }}</p>
                 <p><strong>Transition:</strong> {{ scene.transition }}</p>
                 <form method="POST" action="/video-studio/generate-scene"
-                      onsubmit="return confirm('Paid Runway generation: estimated about $1.00 for one 5-second scene. Continue?');">
+                      onsubmit="return confirm('Paid Runway generation: cost {{ scene.estimated_cost_usd }} USD for this scene. Confirm paid request.');">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input type="hidden" name="prompt" value="{{ scene.prompt }}">
-                    <input type="hidden" name="duration_seconds" value="{{ scene.duration_seconds }}">
-                    <button class="button" type="submit">Generate scene MP4 (paid)</button>
+                    <input type="hidden" name="confirmation_token" value="{{ scene.confirmation_token }}">
+                    <button class="button" type="submit">Confirm and generate scene MP4 (paid)</button>
                 </form>
             </div>
             {% endfor %}
@@ -570,11 +584,22 @@ def creative_brief_page():
 
 @app.route("/video-studio/generate-scene", methods=["POST"])
 def generate_ai_scene_page():
-    prompt = request.form.get("prompt", "").strip()
     try:
-        duration_seconds = int(request.form.get("duration_seconds", "5"))
+        token = request.form.get("confirmation_token", "").strip()
+        pending = session.get("pending_runway_confirmations", {})
+        confirmation = pending.pop(token, None) if token else None
+        session["pending_runway_confirmations"] = pending
+        if not confirmation:
+            raise ValueError("Paid generation requires a valid, unused server confirmation. Recreate the brief to confirm again.")
+        if int(time.time()) - int(confirmation.get("created_at", 0)) > 900:
+            raise ValueError("Paid generation confirmation expired after 15 minutes. Recreate the brief.")
+        prompt = str(confirmation.get("prompt", "")).strip()
+        duration_seconds = confirmation.get("duration_seconds")
         if not prompt:
             raise ValueError("No scene prompt was provided.")
+        estimated_cost = ai_scene_render.runway_video.estimate_job_cost([{"duration_seconds": duration_seconds}])
+        if estimated_cost > ai_scene_render.runway_video.DEFAULT_COST_CAP_USD:
+            raise ValueError("Runway cost cap exceeded. Paid generation was blocked.")
         result = ai_scene_render.generate_vertical_scene(prompt, duration_seconds)
         flash(
             "Generated AI scene MP4: " + result["filename"] +
