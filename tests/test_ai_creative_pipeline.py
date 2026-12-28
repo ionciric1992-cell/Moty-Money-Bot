@@ -1,6 +1,7 @@
 """Non-paid smoke test for the AI scene -> assembly -> downloadable MP4 path."""
 import tempfile
 import unittest
+import re
 from pathlib import Path
 from unittest.mock import patch
 
@@ -61,7 +62,18 @@ class AICreativePipelineSmokeTests(unittest.TestCase):
         output = Path(self.temp.name) / filename
         output.write_bytes(b"verified-mp4-content")
 
+        flask_app.app.secret_key = "ci-test-secret"
         client = flask_app.app.test_client()
+        with patch.dict("os.environ", {"APP_USERNAME": "ci-user", "APP_PASSWORD": "ci-pass"}):
+            login_page = client.get("/app-login")
+            match = re.search(rb'name="csrf_token"\s+value="([^"]+)"', login_page.data)
+            self.assertIsNotNone(match)
+            login = client.post("/app-login", data={
+                "csrf_token": match.group(1).decode(),
+                "username": "ci-user",
+                "password": "ci-pass",
+            })
+            self.assertEqual(login.status_code, 302)
 
         studio = client.get("/video-studio")
         self.assertEqual(studio.status_code, 200)
