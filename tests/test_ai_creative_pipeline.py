@@ -62,8 +62,6 @@ class AICreativePipelineSmokeTests(unittest.TestCase):
         output.write_bytes(b"verified-mp4-content")
 
         client = flask_app.app.test_client()
-        with client.session_transaction() as session:
-            session["app_authenticated"] = True
 
         studio = client.get("/video-studio")
         self.assertEqual(studio.status_code, 200)
