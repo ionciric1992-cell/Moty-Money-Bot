@@ -1,0 +1,64 @@
+"""Failure-path tests for assembly cleanup; no provider calls or real encoding."""
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import ai_scene_assembly
+
+
+class AssemblyFailureCleanupTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        ai_scene_assembly.SCENE_DIR = root / "scenes"
+        ai_scene_assembly.OUTPUT_DIR = root / "output"
+        ai_scene_assembly.SCENE_DIR.mkdir()
+        self.names = []
+        for i in range(2):
+            name = f"{i + 1:032x}.mp4"
+            (ai_scene_assembly.SCENE_DIR / name).write_bytes(b"synthetic-valid-input-placeholder")
+            self.names.append(name)
+
+    def fake_ffmpeg_then_fail_probe(self, *args, **kwargs):
+        command = args[0]
+        if command[0] == "ffmpeg":
+            Path(command[-1]).write_bytes(b"partial output")
+            return subprocess.CompletedProcess(command, 0, "", "")
+        raise subprocess.TimeoutExpired(command, timeout=30)
+
+    def test_ffprobe_timeout_removes_partial_mp4_and_returns_safe_error(self):
+        with patch("ai_scene_assembly.subprocess.run", side_effect=self.fake_ffmpeg_then_fail_probe):
+            with self.assertRaisesRegex(ValueError, "FFmpeg assembly or final video validation failed"):
+                ai_scene_assembly.assemble_ai_scenes(self.names)
+        self.assertEqual(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")), [])
+
+    def fake_ffmpeg_timeout(self, *args, **kwargs):
+        command = args[0]
+        Path(command[-1]).write_bytes(b"partial output")
+        raise subprocess.TimeoutExpired(command, timeout=ai_scene_assembly.FFMPEG_TIMEOUT)
+
+    def test_ffmpeg_timeout_removes_partial_mp4(self):
+        with patch("ai_scene_assembly.subprocess.run", side_effect=self.fake_ffmpeg_timeout):
+            with self.assertRaisesRegex(ValueError, "FFmpeg assembly or final video validation failed"):
+                ai_scene_assembly.assemble_ai_scenes(self.names)
+        self.assertEqual(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")), [])
+
+    def fake_ffmpeg_then_invalid_probe_json(self, *args, **kwargs):
+        command = args[0]
+        if command[0] == "ffmpeg":
+            Path(command[-1]).write_bytes(b"partial output")
+            return subprocess.CompletedProcess(command, 0, "", "")
+        return subprocess.CompletedProcess(command, 0, "{broken json", "")
+
+    def test_invalid_ffprobe_json_removes_output(self):
+        with patch("ai_scene_assembly.subprocess.run", side_effect=self.fake_ffmpeg_then_invalid_probe_json):
+            with self.assertRaisesRegex(ValueError, "FFmpeg assembly or final video validation failed"):
+                ai_scene_assembly.assemble_ai_scenes(self.names)
+        self.assertEqual(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
