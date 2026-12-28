@@ -86,7 +86,7 @@ def generate_creative_brief(style, audience, source_description, duration_second
     if not style:
         raise ValueError("Please enter a video style or theme.")
     if not isinstance(duration_seconds, int) or duration_seconds not in (10, 15):
-        raise ValueError("Video duration must be 10, 15, or 20 seconds.")
+        raise ValueError("Video duration must be 10 or 15 seconds.")
 
     scene_count = min(MAX_SCENES, max(1, duration_seconds // 5))
     prompt = (
