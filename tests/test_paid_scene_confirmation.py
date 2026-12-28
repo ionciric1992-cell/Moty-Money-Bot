@@ -54,7 +54,9 @@ class PaidSceneConfirmationTests(unittest.TestCase):
     def test_expired_confirmation_is_blocked(self):
         self.add_confirmation()
         with self.client.session_transaction() as session:
-            session["pending_runway_confirmations"]["one-use-token"]["created_at"] = int(time.time()) - 901
+            pending = session["pending_runway_confirmations"]
+            pending["one-use-token"]["created_at"] = int(time.time()) - 901
+            session["pending_runway_confirmations"] = pending
         with patch.object(app.ai_scene_render, "generate_vertical_scene") as generate:
             self.post_scene("one-use-token")
         generate.assert_not_called()
