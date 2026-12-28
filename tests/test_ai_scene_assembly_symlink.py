@@ -1,6 +1,7 @@
 """Symlink input rejection tests; no paid provider calls."""
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import ai_scene_assembly
@@ -19,8 +20,10 @@ class AssemblySymlinkTests(unittest.TestCase):
             (ai_scene_assembly.SCENE_DIR / link_name).symlink_to(outside)
             valid_name = "b" * 32 + ".mp4"
             (ai_scene_assembly.SCENE_DIR / valid_name).write_bytes(b"input")
-            with self.assertRaisesRegex(ValueError, "must not be a symlink"):
-                ai_scene_assembly.assemble_ai_scenes([link_name, valid_name])
+            with patch("ai_scene_assembly.subprocess.run") as ffmpeg_run:
+                with self.assertRaisesRegex(ValueError, "must not be a symlink"):
+                    ai_scene_assembly.assemble_ai_scenes([link_name, valid_name])
+                ffmpeg_run.assert_not_called()
             self.assertFalse(ai_scene_assembly.OUTPUT_DIR.exists())
 
 
