@@ -99,7 +99,7 @@ class VideoStudioBrowserSmokeTest(unittest.TestCase):
             with page.expect_download() as download_event:
                 download.click()
             item = download_event.value
-            self.assertEqual(item.suggested_filename, "browser-smoke-final.mp4")
+            self.assertEqual(item.suggested_filename, "a" * 32 + ".mp4")
             browser.close()
 
 
