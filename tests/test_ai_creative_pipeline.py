@@ -59,7 +59,16 @@ class AICreativePipelineSmokeTests(unittest.TestCase):
         video_editor.UPLOAD_DIR = video_upload.UPLOAD_DIR
         video_editor.EDITED_DIR = Path(self.temp.name) / "edited"
 
-        import app as flask_app
+        # Configure all storage paths before importing app.py, whose module-level
+        # initialization creates upload/editor directories immediately.
+        import video_upload
+        video_upload.UPLOAD_DIR = Path(self.temp.name) / "uploads"
+        video_editor.UPLOAD_DIR = video_upload.UPLOAD_DIR
+        video_editor.EDITED_DIR = Path(self.temp.name) / "edited"
+        with patch.dict("os.environ", {"APP_DATA_DIR": self.temp.name}):
+            import app as flask_app
+        flask_app.DATA_DIR = Path(self.temp.name)
+        flask_app.TOKEN_FILE = flask_app.DATA_DIR / "tiktok_tokens.json"
 
         filename = "a" * 32 + ".mp4"
         output = Path(self.temp.name) / "edited" / filename
