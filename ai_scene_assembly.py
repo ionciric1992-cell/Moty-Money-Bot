@@ -17,6 +17,9 @@ def _scene_path(filename):
     if not isinstance(filename, str) or not re.fullmatch(r"[0-9a-f]{32}\.mp4", filename):
         raise ValueError("Invalid AI scene filename.")
     path = SCENE_DIR / filename
+    # Reject symlinks before is_file()/stat() follows them to the target.
+    if path.is_symlink():
+        raise ValueError("AI scene input must not be a symlink.")
     if not path.is_file() or path.stat().st_size <= 0:
         raise ValueError(f"AI scene file is missing or empty: {filename}")
     if path.stat().st_size > MAX_INPUT_BYTES:
