@@ -6,6 +6,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
+SCENE_DIR = Path("/data/ai_scenes")
 OUTPUT_DIR = Path("/data/edited")
 MAX_SCENES = 3
 MAX_INPUT_BYTES = 150 * 1024 * 1024
@@ -15,7 +16,7 @@ FFMPEG_TIMEOUT = 300
 def _scene_path(filename):
     if not isinstance(filename, str) or not re.fullmatch(r"[0-9a-f]{32}\.mp4", filename):
         raise ValueError("Invalid AI scene filename.")
-    path = OUTPUT_DIR / filename
+    path = SCENE_DIR / filename
     if not path.is_file() or path.stat().st_size <= 0:
         raise ValueError(f"AI scene file is missing or empty: {filename}")
     if path.stat().st_size > MAX_INPUT_BYTES:
@@ -45,6 +46,7 @@ def assemble_ai_scenes(filenames):
     paths = [_scene_path(name) for name in filenames]
     if len(set(paths)) != len(paths):
         raise ValueError("The same scene cannot be included twice.")
+    SCENE_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     output = OUTPUT_DIR / f"{uuid.uuid4().hex}.mp4"
     with tempfile.TemporaryDirectory(prefix="moty-ai-assembly-") as tmp:
