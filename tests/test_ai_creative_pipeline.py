@@ -65,6 +65,10 @@ class AICreativePipelineSmokeTests(unittest.TestCase):
         output = Path(self.temp.name) / "edited" / filename
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"verified-mp4-content")
+        ai_scene_render.SCENE_DIR.mkdir(parents=True, exist_ok=True)
+        scene_names = ["b" * 32 + ".mp4", "c" * 32 + ".mp4"]
+        for scene_name in scene_names:
+            (ai_scene_render.SCENE_DIR / scene_name).write_bytes(b"synthetic-ai-scene")
 
         flask_app.app.secret_key = "ci-test-secret"
         client = flask_app.app.test_client()
@@ -85,6 +89,10 @@ class AICreativePipelineSmokeTests(unittest.TestCase):
         self.assertIn(b"Maximum 3 scenes per assembly.", studio.data)
         self.assertIn(b"Select 2 or 3 AI scene clips.", studio.data)
         self.assertIn(b"assemble-ai-scenes", studio.data)
+        for scene_name in scene_names:
+            self.assertIn(scene_name.encode(), studio.data)
+        assembly_section = studio.data.split(b"Assemble AI scenes into one TikTok video", 1)[1].split(b"Edited Vertical Videos", 1)[0]
+        self.assertNotIn(filename.encode(), assembly_section)
 
         download = client.get(f"/video-studio/download/{filename}")
         self.assertEqual(download.status_code, 200)
