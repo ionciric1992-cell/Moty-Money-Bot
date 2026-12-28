@@ -8,7 +8,6 @@ import ai_scene_assembly
 import ai_scene_render
 import runway_video
 import video_editor
-import app as flask_app
 
 
 class AICreativePipelineSmokeTests(unittest.TestCase):
