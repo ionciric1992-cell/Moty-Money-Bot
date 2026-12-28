@@ -726,13 +726,14 @@ def video_studio():
             <h2>Assemble AI scenes into one TikTok video</h2>
             <p>Select 2–3 generated scene MP4s. The assembler creates a single 1080×1920, 30 FPS MP4 and checks output dimensions and duration. Assembly uses FFmpeg and does not call an AI API. Choose AI scene clips only, not unrelated edits.</p>
             {% if edited_files %}
-            <form method="POST" action="/video-studio/assemble-ai-scenes"
-                  onsubmit="return confirm('Assemble selected clips into one final MP4? No AI generation or extra provider cost will occur.');">
+            <form id="ai-scene-assembly-form" method="POST" action="/video-studio/assemble-ai-scenes"
+                  onsubmit="const n=this.querySelectorAll('input[name=scene_filenames]:checked').length; if(n<2||n>3){alert('Select 2 or 3 AI scene clips.');return false;} return confirm('Assemble selected clips into one final MP4? No AI generation or extra provider cost will occur.');">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 {% for file in edited_files %}
                 <label style="display:block; margin:10px 0;">
                     <input type="checkbox" name="scene_filenames" value="{{ file.filename }}"
-                           style="display:inline; width:auto; margin-right:8px;">
+                           style="display:inline; width:auto; margin-right:8px;"
+                           onchange="const checked=this.form.querySelectorAll('input[name=scene_filenames]:checked'); if(checked.length>3){this.checked=false;alert('Maximum 3 scenes per assembly.');}">
                     {{ file.filename }} ({{ (file.size / 1024 / 1024)|round(2) }} MB)
                 </label>
                 {% endfor %}
