@@ -18,6 +18,10 @@ import app
 class VideoStudioBrowserSmokeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.original_app_username = os.environ.get('APP_USERNAME')
+        cls.original_app_password = os.environ.get('APP_PASSWORD')
+        os.environ['APP_USERNAME'] = 'browser-user'
+        os.environ['APP_PASSWORD'] = 'browser-password'
         cls.temp_dir = tempfile.TemporaryDirectory()
         cls.root = Path(cls.temp_dir.name)
         cls.scene_dir = cls.root / "ai_scenes"
@@ -57,20 +61,27 @@ class VideoStudioBrowserSmokeTest(unittest.TestCase):
         app.ai_scene_render.SCENE_DIR = cls.original_scene_dir
         app.video_editor.EDITED_DIR = cls.original_edited_dir
         cls.temp_dir.cleanup()
+        if cls.original_app_username is None:
+            os.environ.pop('APP_USERNAME', None)
+        else:
+            os.environ['APP_USERNAME'] = cls.original_app_username
+        if cls.original_app_password is None:
+            os.environ.pop('APP_PASSWORD', None)
+        else:
+            os.environ['APP_PASSWORD'] = cls.original_app_password
 
     def test_video_studio_scene_selection_assembly_and_download_ui(self):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             page = browser.new_page()
 
-            # Authenticate through the app's own login form with test-only creds.
-            os.environ["APP_USERNAME"] = "browser-user"
-            os.environ["APP_PASSWORD"] = "browser-password"
+            # Authenticate through the app's own login form with isolated test-only creds.
             page.goto(f"http://127.0.0.1:{self.port}/video-studio")
             self.assertIn("/app-login", page.url)
             page.locator('input[name="username"]').fill("browser-user")
             page.locator('input[name="password"]').fill("browser-password")
             page.get_by_role("button", name="Log in").click()
+            page.wait_for_url("**/")
             page.goto(f"http://127.0.0.1:{self.port}/video-studio")
 
             self.assertTrue(page.get_by_text("Assemble AI scenes into one TikTok video").is_visible())
