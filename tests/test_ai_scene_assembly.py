@@ -10,11 +10,13 @@ class SceneAssemblyTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        ai_scene_assembly.OUTPUT_DIR = Path(self.temp.name)
+        ai_scene_assembly.SCENE_DIR = Path(self.temp.name) / "ai_scenes"
+        ai_scene_assembly.OUTPUT_DIR = Path(self.temp.name) / "edited"
+        ai_scene_assembly.SCENE_DIR.mkdir(parents=True, exist_ok=True)
         self.names = []
         for _ in range(2):
             name = "a" * 32 + ".mp4" if not self.names else "b" * 32 + ".mp4"
-            (Path(self.temp.name) / name).write_bytes(b"scene")
+            (ai_scene_assembly.SCENE_DIR / name).write_bytes(b"scene")
             self.names.append(name)
 
     def test_requires_two_to_three_scenes(self):
@@ -30,7 +32,7 @@ class SceneAssemblyTests(unittest.TestCase):
     def test_rejects_invalid_or_missing_file(self):
         with self.assertRaises(ValueError):
             ai_scene_assembly.assemble_ai_scenes(["../bad.mp4", self.names[1]])
-        (Path(self.temp.name) / self.names[0]).unlink()
+        (ai_scene_assembly.SCENE_DIR / self.names[0]).unlink()
         with self.assertRaisesRegex(ValueError, "missing"):
             ai_scene_assembly.assemble_ai_scenes(self.names)
 
