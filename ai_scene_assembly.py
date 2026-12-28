@@ -15,7 +15,7 @@ FFPROBE_TIMEOUT = 30
 
 
 def _scene_path(filename):
-    if not isinstance(filename, str) or not re.fullmatch(r"[0-9a-f]{32}\\.mp4", filename):
+    if not isinstance(filename, str) or not re.fullmatch(r"[0-9a-f]{32}\.mp4", filename):
         raise ValueError("Invalid AI scene filename.")
     path = SCENE_DIR / filename
     # Reject symlinks before is_file()/stat() follows them to the target.
@@ -69,7 +69,7 @@ def assemble_ai_scenes(filenames):
     with tempfile.TemporaryDirectory(prefix="moty-ai-assembly-") as tmp:
         concat_file = Path(tmp) / "scenes.txt"
         concat_file.write_text(
-            "".join("file '" + str(p).replace("'", "'\\''") + "'\\n" for p in paths),
+            "".join("file '" + str(p).replace("'", "'\\''") + "'\n" for p in paths),
             encoding="utf-8",
         )
         command = [
