@@ -82,7 +82,7 @@ def assemble_ai_scenes(filenames):
                 TypeError, ValueError) as exc:
             if output.exists():
                 output.unlink()
-            if isinstance(exc, ValueError):
+            if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError):
                 raise
             raise ValueError("FFmpeg assembly or final video validation failed.") from exc
     return {"filename": output.name, "path": output,
