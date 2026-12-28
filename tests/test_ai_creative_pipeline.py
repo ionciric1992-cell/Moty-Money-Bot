@@ -78,6 +78,9 @@ class AICreativePipelineSmokeTests(unittest.TestCase):
         studio = client.get("/video-studio")
         self.assertEqual(studio.status_code, 200)
         self.assertIn(filename.encode(), studio.data)
+        self.assertIn(b"Maximum 3 scenes per assembly.", studio.data)
+        self.assertIn(b"Select 2 or 3 AI scene clips.", studio.data)
+        self.assertIn(b"assemble-ai-scenes", studio.data)
 
         download = client.get(f"/video-studio/download/{filename}")
         self.assertEqual(download.status_code, 200)
