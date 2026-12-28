@@ -16,9 +16,10 @@ class AICreativePipelineSmokeTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         output_dir = Path(self.temp.name)
-        ai_scene_render.OUTPUT_DIR = output_dir
-        ai_scene_assembly.OUTPUT_DIR = output_dir
-        video_editor.EDITED_DIR = output_dir
+        ai_scene_render.SCENE_DIR = output_dir / "ai_scenes"
+        ai_scene_assembly.SCENE_DIR = output_dir / "ai_scenes"
+        ai_scene_assembly.OUTPUT_DIR = output_dir / "edited"
+        video_editor.EDITED_DIR = output_dir / "edited"
         video_editor.UPLOAD_DIR = output_dir / "uploads"
 
     def test_two_mocked_runway_scenes_assemble_and_are_downloadable(self):
@@ -45,6 +46,8 @@ class AICreativePipelineSmokeTests(unittest.TestCase):
         self.assertEqual(assembled["scenes_used"], 2)
         self.assertEqual((assembled["width"], assembled["height"]), (1080, 1920))
         self.assertTrue(Path(assembled["path"]).is_file())
+        self.assertEqual({item["filename"] for item in ai_scene_render.list_ai_scenes()}, {first["filename"], second["filename"]})
+        self.assertNotIn(assembled["filename"], {item["filename"] for item in ai_scene_render.list_ai_scenes()})
         self.assertEqual(video_editor.get_edited_video(assembled["filename"]), Path(assembled["path"]))
         self.assertIn(assembled["filename"], {item["filename"] for item in video_editor.list_edited_videos()})
 
@@ -54,12 +57,13 @@ class AICreativePipelineSmokeTests(unittest.TestCase):
 
         video_upload.UPLOAD_DIR = Path(self.temp.name) / "uploads"
         video_editor.UPLOAD_DIR = video_upload.UPLOAD_DIR
-        video_editor.EDITED_DIR = Path(self.temp.name)
+        video_editor.EDITED_DIR = Path(self.temp.name) / "edited"
 
         import app as flask_app
 
         filename = "a" * 32 + ".mp4"
-        output = Path(self.temp.name) / filename
+        output = Path(self.temp.name) / "edited" / filename
+        output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"verified-mp4-content")
 
         flask_app.app.secret_key = "ci-test-secret"
