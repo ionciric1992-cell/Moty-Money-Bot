@@ -36,7 +36,8 @@ class SceneAssemblyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing"):
             ai_scene_assembly.assemble_ai_scenes(self.names)
 
-    @patch("ai_scene_assembly._probe", return_value=(9.8, 1080, 1920))
+    @patch("ai_scene_assembly._probe", side_effect=[
+        (4.5, 320, 180), (4.5, 320, 180), (9.8, 1080, 1920)])
     @patch("ai_scene_assembly.subprocess.run")
     def test_assembles_and_validates_vertical_output(self, run, probe):
         def fake_ffmpeg(command, **kwargs):
@@ -47,12 +48,20 @@ class SceneAssemblyTests(unittest.TestCase):
         self.assertEqual((result["width"], result["height"]), (1080, 1920))
         self.assertTrue(Path(result["path"]).is_file())
 
-    @patch("ai_scene_assembly._probe", return_value=(9.8, 720, 1280))
+    @patch("ai_scene_assembly._probe", side_effect=[
+        (4.5, 320, 180), (4.5, 320, 180), (9.8, 720, 1280)])
     @patch("ai_scene_assembly.subprocess.run")
     def test_bad_resolution_deletes_output(self, run, probe):
         run.side_effect = lambda command, **kwargs: Path(command[-1]).write_bytes(b"video")
         with self.assertRaisesRegex(ValueError, "1080x1920"):
             ai_scene_assembly.assemble_ai_scenes(self.names)
+
+    @patch("ai_scene_assembly._probe", return_value=(2.0, 320, 180))
+    @patch("ai_scene_assembly.subprocess.run")
+    def test_invalid_input_duration_rejected_before_ffmpeg(self, run, probe):
+        with self.assertRaisesRegex(ValueError, "between 4 and 5 seconds"):
+            ai_scene_assembly.assemble_ai_scenes(self.names)
+        run.assert_not_called()
 
 
 if __name__ == "__main__":
