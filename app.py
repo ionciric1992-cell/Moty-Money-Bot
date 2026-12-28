@@ -53,15 +53,13 @@ CLIENT_KEY = os.getenv("TIKTOK_CLIENT_KEY", "")
 CLIENT_SECRET = os.getenv("TIKTOK_CLIENT_SECRET", "")
 REDIRECT_URI = os.getenv("TIKTOK_REDIRECT_URI", "")
 
-DATA_DIR = Path("/data")
+DATA_DIR = Path(os.getenv("APP_DATA_DIR", "/data"))
 TOKEN_FILE = DATA_DIR / "tiktok_tokens.json"
 
 TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/"
 AUTHORIZE_URL = "https://www.tiktok.com/v2/auth/authorize/"
 PROFILE_URL = "https://open.tiktokapis.com/v2/user/info/"
 
-video_upload.initialize_upload_directory()
-video_editor.initialize_editor()
 
 
 # ==================================================
