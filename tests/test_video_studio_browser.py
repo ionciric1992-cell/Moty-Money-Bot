@@ -90,7 +90,9 @@ class VideoStudioBrowserSmokeTest(unittest.TestCase):
             boxes.nth(0).check()
             boxes.nth(1).check()
             self.assertTrue(page.get_by_role("button", name="Assemble selected scenes").is_visible())
-            self.assertIn("No AI generation or extra provider cost", page.locator("#ai-scene-assembly-form").inner_text())
+            assembly_form = page.locator("#ai-scene-assembly-form")
+            self.assertEqual(assembly_form.get_attribute("action"), "/video-studio/assemble-ai-scenes")
+            self.assertIn("No AI generation or extra provider cost", assembly_form.get_attribute("onsubmit"))
 
             download = page.get_by_role("link", name="Download edited video")
             self.assertTrue(download.is_visible())
