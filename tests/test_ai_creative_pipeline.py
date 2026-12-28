@@ -48,5 +48,31 @@ class AICreativePipelineSmokeTests(unittest.TestCase):
         self.assertIn(assembled["filename"], {item["filename"] for item in video_editor.list_edited_videos()})
 
 
+    def test_video_studio_lists_and_downloads_assembled_mp4(self):
+        import video_upload
+
+        video_upload.UPLOAD_DIR = Path(self.temp.name) / "uploads"
+        video_editor.UPLOAD_DIR = video_upload.UPLOAD_DIR
+        video_editor.EDITED_DIR = Path(self.temp.name)
+
+        import app as flask_app
+
+        filename = "a" * 32 + ".mp4"
+        output = Path(self.temp.name) / filename
+        output.write_bytes(b"verified-mp4-content")
+
+        client = flask_app.app.test_client()
+        with client.session_transaction() as session:
+            session["app_authenticated"] = True
+
+        studio = client.get("/video-studio")
+        self.assertEqual(studio.status_code, 200)
+        self.assertIn(filename.encode(), studio.data)
+
+        download = client.get(f"/video-studio/download/{filename}")
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(download.data, b"verified-mp4-content")
+        self.assertIn("attachment", download.headers.get("Content-Disposition", ""))
+
 if __name__ == "__main__":
     unittest.main()
