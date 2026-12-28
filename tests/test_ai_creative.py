@@ -60,7 +60,7 @@ class CreativeBriefValidationTests(unittest.TestCase):
             ))])
 
         fake_client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=fake_create)))
-        with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}), \\
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}), \
              patch.object(ai_creative, "OpenAI", return_value=fake_client):
             self.assertEqual(len(ai_creative.generate_creative_brief("style", "audience", "", 10)["scenes"]), 2)
             self.assertEqual(len(ai_creative.generate_creative_brief("style", "audience", "", 15)["scenes"]), 3)
