@@ -52,3 +52,13 @@ def generate_vertical_scene(prompt, duration=5):
     if not final_path.is_file() or final_path.stat().st_size <= 0:
         raise ValueError("Video conversion completed without a valid MP4.")
     return {"filename": final_name, "path": final_path, "estimated_cost_usd": estimated_cost}
+
+
+def list_ai_scenes():
+    """Return generated AI scene clips from their dedicated persistent directory."""
+    SCENE_DIR.mkdir(parents=True, exist_ok=True)
+    files = []
+    for path in sorted(SCENE_DIR.glob("*.mp4"), key=lambda item: item.stat().st_mtime, reverse=True):
+        if path.is_file() and path.stat().st_size > 0:
+            files.append({"filename": path.name, "size": path.stat().st_size})
+    return files
