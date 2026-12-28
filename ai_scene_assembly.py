@@ -11,10 +11,11 @@ OUTPUT_DIR = Path("/data/edited")
 MAX_SCENES = 3
 MAX_INPUT_BYTES = 150 * 1024 * 1024
 FFMPEG_TIMEOUT = 300
+FFPROBE_TIMEOUT = 30
 
 
 def _scene_path(filename):
-    if not isinstance(filename, str) or not re.fullmatch(r"[0-9a-f]{32}\.mp4", filename):
+    if not isinstance(filename, str) or not re.fullmatch(r"[0-9a-f]{32}\\.mp4", filename):
         raise ValueError("Invalid AI scene filename.")
     path = SCENE_DIR / filename
     # Reject symlinks before is_file()/stat() follows them to the target.
@@ -32,15 +33,26 @@ def _probe(path):
         ["ffprobe", "-v", "error", "-show_entries",
          "format=duration:stream=width,height,codec_type",
          "-of", "json", str(path)],
-        capture_output=True, text=True, timeout=30, check=True,
+        capture_output=True, text=True, timeout=FFPROBE_TIMEOUT, check=True,
     )
     data = json.loads(result.stdout)
     duration = float(data["format"]["duration"])
     video = next((s for s in data.get("streams", [])
                   if s.get("codec_type") == "video"), None)
     if not video:
-        raise ValueError("Assembled output has no video stream.")
-    return duration, int(video.get("width", 0)), int(video.get("height", 0))
+        raise ValueError("Video file has no video stream.")
+    width, height = int(video.get("width", 0)), int(video.get("height", 0))
+    if width <= 0 or height <= 0 or duration <= 0:
+        raise ValueError("Video metadata has invalid dimensions or duration.")
+    return duration, width, height
+
+
+def _validate_scene_inputs(paths):
+    """Reject corrupt, non-video, or unexpected-duration clips before FFmpeg."""
+    for path in paths:
+        duration, _width, _height = _probe(path)
+        if not 4.0 <= duration <= 5.0:
+            raise ValueError("AI scene input duration must be between 4 and 5 seconds.")
 
 
 def assemble_ai_scenes(filenames):
@@ -49,13 +61,15 @@ def assemble_ai_scenes(filenames):
     paths = [_scene_path(name) for name in filenames]
     if len(set(paths)) != len(paths):
         raise ValueError("The same scene cannot be included twice.")
+    # ffprobe every input before creating temp files or invoking FFmpeg.
+    _validate_scene_inputs(paths)
     SCENE_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     output = OUTPUT_DIR / f"{uuid.uuid4().hex}.mp4"
     with tempfile.TemporaryDirectory(prefix="moty-ai-assembly-") as tmp:
         concat_file = Path(tmp) / "scenes.txt"
         concat_file.write_text(
-            "".join("file '" + str(p).replace("'", "'\\''") + "'\n" for p in paths),
+            "".join("file '" + str(p).replace("'", "'\\''") + "'\\n" for p in paths),
             encoding="utf-8",
         )
         command = [
