@@ -28,12 +28,12 @@ class VideoStudioBrowserSmokeTest(unittest.TestCase):
         # Fake scene files are listing fixtures only; no provider generation.
         (cls.scene_dir / "scene-one.mp4").write_bytes(b"synthetic-scene-1")
         (cls.scene_dir / "scene-two.mp4").write_bytes(b"synthetic-scene-2")
-        final_name = "browser-smoke-final.mp4"
+        final_name = "a" * 32 + ".mp4"
         (cls.edited_dir / final_name).write_bytes(b"synthetic-final-mp4")
 
-        cls.original_scene_dir = app.ai_scene_render.AI_SCENE_DIR
+        cls.original_scene_dir = app.ai_scene_render.SCENE_DIR
         cls.original_edited_dir = app.video_editor.EDITED_DIR
-        app.ai_scene_render.AI_SCENE_DIR = cls.scene_dir
+        app.ai_scene_render.SCENE_DIR = cls.scene_dir
         app.video_editor.EDITED_DIR = cls.edited_dir
         app.ai_scene_render.list_ai_scenes = lambda: [
             {"filename": "scene-one.mp4", "size": 16},
@@ -54,7 +54,7 @@ class VideoStudioBrowserSmokeTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.server.shutdown()
         cls.thread.join(timeout=5)
-        app.ai_scene_render.AI_SCENE_DIR = cls.original_scene_dir
+        app.ai_scene_render.SCENE_DIR = cls.original_scene_dir
         app.video_editor.EDITED_DIR = cls.original_edited_dir
         cls.temp_dir.cleanup()
 
