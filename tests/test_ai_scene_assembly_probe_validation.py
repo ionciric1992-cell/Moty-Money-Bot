@@ -62,7 +62,7 @@ class AssemblyProbeValidationTests(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0, valid_input, "")
             raise subprocess.CalledProcessError(1, command, stderr="probe failed")
         with patch("ai_scene_assembly.subprocess.run", side_effect=run):
-            with self.assertRaisesRegex(ValueError, "FFmpeg assembly or final video validation failed"):
+            with self.assertRaisesRegex(ValueError, "ffprobe metadata validation failed"):
                 ai_scene_assembly.assemble_ai_scenes(self.names)
         self.assertEqual(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")), [])
 
