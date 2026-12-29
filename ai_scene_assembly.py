@@ -1,5 +1,6 @@
 """Assemble normalized AI scene MP4s into one TikTok-ready video."""
 import json
+import math
 import re
 import subprocess
 import tempfile
@@ -43,7 +44,7 @@ def _probe(path):
         if not video:
             raise ValueError("Video file has no video stream.")
         width, height = int(video.get("width", 0)), int(video.get("height", 0))
-        if width <= 0 or height <= 0 or duration <= 0:
+        if width <= 0 or height <= 0 or not math.isfinite(duration) or duration <= 0:
             raise ValueError("Video metadata has invalid dimensions or duration.")
         return duration, width, height
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired,
