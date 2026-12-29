@@ -29,22 +29,29 @@ def _scene_path(filename):
 
 
 def _probe(path):
-    result = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries",
-         "format=duration:stream=width,height,codec_type",
-         "-of", "json", str(path)],
-        capture_output=True, text=True, timeout=FFPROBE_TIMEOUT, check=True,
-    )
-    data = json.loads(result.stdout)
-    duration = float(data["format"]["duration"])
-    video = next((s for s in data.get("streams", [])
-                  if s.get("codec_type") == "video"), None)
-    if not video:
-        raise ValueError("Video file has no video stream.")
-    width, height = int(video.get("width", 0)), int(video.get("height", 0))
-    if width <= 0 or height <= 0 or duration <= 0:
-        raise ValueError("Video metadata has invalid dimensions or duration.")
-    return duration, width, height
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries",
+             "format=duration:stream=width,height,codec_type",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=FFPROBE_TIMEOUT, check=True,
+        )
+        data = json.loads(result.stdout)
+        duration = float(data["format"]["duration"])
+        video = next((s for s in data.get("streams", [])
+                      if s.get("codec_type") == "video"), None)
+        if not video:
+            raise ValueError("Video file has no video stream.")
+        width, height = int(video.get("width", 0)), int(video.get("height", 0))
+        if width <= 0 or height <= 0 or duration <= 0:
+            raise ValueError("Video metadata has invalid dimensions or duration.")
+        return duration, width, height
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired,
+            FileNotFoundError, json.JSONDecodeError, KeyError, StopIteration,
+            TypeError, ValueError) as exc:
+        if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError):
+            raise
+        raise ValueError("ffprobe metadata validation failed.") from exc
 
 
 def _validate_scene_inputs(paths):
