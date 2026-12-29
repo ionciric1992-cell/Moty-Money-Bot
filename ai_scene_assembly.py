@@ -1,5 +1,8 @@
 """Assemble normalized AI scene MP4s into one TikTok-ready video."""
 import json
+import os
+import shutil
+import stat
 import math
 import re
 import subprocess
@@ -27,6 +30,31 @@ def _scene_path(filename):
     if path.stat().st_size > MAX_INPUT_BYTES:
         raise ValueError("AI scene exceeds the 150 MB assembly input limit.")
     return path
+
+
+def _snapshot_scene(source, destination):
+    """Snapshot a regular source file through a no-follow descriptor."""
+    try:
+        fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError as exc:
+        raise ValueError("AI scene changed or became unavailable during validation.") from exc
+    try:
+        before = os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= MAX_INPUT_BYTES:
+            raise ValueError("AI scene input is not a valid regular file or exceeds size limit.")
+        with os.fdopen(fd, "rb", closefd=False) as reader, destination.open("xb") as writer:
+            shutil.copyfileobj(reader, writer, length=1024 * 1024)
+        after = os.fstat(fd)
+        if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) != (
+            after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns
+        ):
+            destination.unlink(missing_ok=True)
+            raise ValueError("AI scene changed while being snapshotted.")
+        if destination.stat().st_size != before.st_size:
+            destination.unlink(missing_ok=True)
+            raise ValueError("AI scene snapshot size mismatch.")
+    finally:
+        os.close(fd)
 
 
 def _probe(path):
@@ -69,16 +97,22 @@ def assemble_ai_scenes(filenames):
     paths = [_scene_path(name) for name in filenames]
     if len(set(paths)) != len(paths):
         raise ValueError("The same scene cannot be included twice.")
-    # ffprobe every input before creating temp files or invoking FFmpeg.
-    _validate_scene_inputs(paths)
     SCENE_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     output = OUTPUT_DIR / f"{uuid.uuid4().hex}.mp4"
     temporary_output = OUTPUT_DIR / f".{uuid.uuid4().hex}.tmp.mp4"
     with tempfile.TemporaryDirectory(prefix="moty-ai-assembly-") as tmp:
+        work_dir = Path(tmp)
+        snapshots = []
+        for index, source in enumerate(paths):
+            snapshot = work_dir / f"scene-{index}.mp4"
+            _snapshot_scene(source, snapshot)
+            snapshots.append(snapshot)
+        # Probe and assemble the same private snapshots to close input TOCTOU.
+        _validate_scene_inputs(snapshots)
         concat_file = Path(tmp) / "scenes.txt"
         concat_file.write_text(
-            "".join("file '" + str(p).replace("'", "'\\''") + "'\n" for p in paths),
+            "".join("file '" + str(p).replace("'", "'\\''") + "'\n" for p in snapshots),
             encoding="utf-8",
         )
         command = [
@@ -114,6 +148,8 @@ def assemble_ai_scenes(filenames):
             if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError):
                 raise
             raise ValueError("FFmpeg assembly or final video validation failed.") from exc
+        finally:
+            temporary_output.unlink(missing_ok=True)
     return {"filename": output.name, "path": output,
             "duration_seconds": round(duration, 2),
             "width": width, "height": height, "scenes_used": len(paths)}
