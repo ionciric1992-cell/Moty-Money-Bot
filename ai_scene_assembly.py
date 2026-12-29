@@ -74,6 +74,7 @@ def assemble_ai_scenes(filenames):
     SCENE_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     output = OUTPUT_DIR / f"{uuid.uuid4().hex}.mp4"
+    temporary_output = OUTPUT_DIR / f".{uuid.uuid4().hex}.tmp.mp4"
     with tempfile.TemporaryDirectory(prefix="moty-ai-assembly-") as tmp:
         concat_file = Path(tmp) / "scenes.txt"
         concat_file.write_text(
@@ -88,25 +89,28 @@ def assemble_ai_scenes(filenames):
             "fps=30,setsar=1,format=yuv420p",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
             "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
-            "-movflags", "+faststart", str(output),
+            "-movflags", "+faststart", str(temporary_output),
         ]
         try:
             subprocess.run(command, capture_output=True, text=True,
                            timeout=FFMPEG_TIMEOUT, check=True)
-            duration, width, height = _probe(output)
+            duration, width, height = _probe(temporary_output)
             expected_min = 4.0 * len(paths) - 0.35
             expected_max = 5.0 * len(paths) + 0.35
             if not expected_min <= duration <= expected_max:
                 raise ValueError("Final video duration is outside expected scene limits.")
             if (width, height) != (1080, 1920):
                 raise ValueError("Final video is not 1080x1920 vertical.")
-            if output.stat().st_size <= 0:
+            if temporary_output.stat().st_size <= 0:
                 raise ValueError("Final MP4 is empty.")
+            # Publish only after FFmpeg and metadata checks succeed. Same-directory
+            # replace is atomic, so listing/download routes never see a partial MP4.
+            temporary_output.replace(output)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired,
                 FileNotFoundError, json.JSONDecodeError, KeyError, StopIteration,
                 TypeError, ValueError) as exc:
-            if output.exists():
-                output.unlink()
+            if temporary_output.exists():
+                temporary_output.unlink()
             if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError):
                 raise
             raise ValueError("FFmpeg assembly or final video validation failed.") from exc
