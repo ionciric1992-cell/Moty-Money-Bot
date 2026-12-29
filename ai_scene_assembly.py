@@ -49,7 +49,7 @@ def _probe(path):
         return duration, width, height
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired,
             FileNotFoundError, json.JSONDecodeError, KeyError, StopIteration,
-            TypeError, ValueError) as exc:
+            TypeError, ValueError, AttributeError, OverflowError) as exc:
         if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError):
             raise
         raise ValueError("ffprobe metadata validation failed.") from exc
