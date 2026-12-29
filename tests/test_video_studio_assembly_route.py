@@ -111,6 +111,15 @@ class VideoStudioAssemblyRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(list(self.output_dir.glob("*.mp4")))
 
+    def test_download_route_rejects_symlink_outside_edited_dir(self):
+        outside = Path(self.temp.name) / "outside.mp4"
+        outside.write_bytes(b"not a real video, but must not be served")
+        symlink_name = "f" * 32 + ".mp4"
+        (self.output_dir / symlink_name).symlink_to(outside)
+        response = self.client.get("/video-studio/download/" + symlink_name)
+        self.assertEqual(response.status_code, 404)
+        self.assertNotIn(b"not a real video", response.data)
+
     def test_missing_csrf_token_blocks_assembly_route(self):
         response = self.client.post(
             "/video-studio/assemble-ai-scenes",
