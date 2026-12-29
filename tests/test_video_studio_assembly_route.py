@@ -88,6 +88,29 @@ class VideoStudioAssemblyRouteTests(unittest.TestCase):
         self.assertIn(b"ffprobe metadata validation failed", page.data)
         self.assertNotIn(b"AI scenes assembled into final vertical MP4", page.data)
 
+
+    def test_unauthenticated_user_cannot_assemble_or_download(self):
+        client = app.app.test_client()
+        post = client.post(
+            "/video-studio/assemble-ai-scenes",
+            data={"csrf_token": "any", "scene_filenames": self.names},
+        )
+        self.assertEqual(post.status_code, 302)
+        self.assertIn("/app-login", post.headers["Location"])
+        download = client.get("/video-studio/download/" + self.names[0])
+        self.assertEqual(download.status_code, 302)
+        self.assertIn("/app-login", download.headers["Location"])
+        self.assertFalse(list(self.output_dir.glob("*.mp4")))
+
+    def test_invalid_csrf_token_blocks_assembly_route(self):
+        response = self.client.post(
+            "/video-studio/assemble-ai-scenes",
+            data={"csrf_token": "wrong-token",
+                  "scene_filenames": self.names},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(list(self.output_dir.glob("*.mp4")))
+
     def test_missing_csrf_token_blocks_assembly_route(self):
         response = self.client.post(
             "/video-studio/assemble-ai-scenes",
