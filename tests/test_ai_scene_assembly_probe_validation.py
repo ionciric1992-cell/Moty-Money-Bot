@@ -27,6 +27,12 @@ class AssemblyProbeValidationTests(unittest.TestCase):
             if command[0] == "ffmpeg":
                 Path(command[-1]).write_bytes(b"partial mp4")
                 return subprocess.CompletedProcess(command, 0, "", "")
+            # Input preflight must pass; the targeted malformed metadata belongs
+            # to the assembled output, which is what these tests exercise.
+            path = Path(command[-1])
+            if path.parent == ai_scene_assembly.SCENE_DIR:
+                valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
+                return subprocess.CompletedProcess(command, 0, valid_input, "")
             return subprocess.CompletedProcess(command, 0, probe_stdout, "")
         return run
 
@@ -51,6 +57,9 @@ class AssemblyProbeValidationTests(unittest.TestCase):
             if command[0] == "ffmpeg":
                 Path(command[-1]).write_bytes(b"partial mp4")
                 return subprocess.CompletedProcess(command, 0, "", "")
+            if Path(command[-1]).parent == ai_scene_assembly.SCENE_DIR:
+                valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
+                return subprocess.CompletedProcess(command, 0, valid_input, "")
             raise subprocess.CalledProcessError(1, command, stderr="probe failed")
         with patch("ai_scene_assembly.subprocess.run", side_effect=run):
             with self.assertRaisesRegex(ValueError, "FFmpeg assembly or final video validation failed"):
