@@ -86,5 +86,24 @@ class AssemblyProbeValidationTests(unittest.TestCase):
         self.assertEqual(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")), [])
 
 
+    def test_ffprobe_malformed_stream_object_rejected_before_ffmpeg(self):
+        payload = '{"format":{"duration":"4.5"},"streams":[null]}'
+        with patch("ai_scene_assembly.subprocess.run",
+                   return_value=subprocess.CompletedProcess([], 0, payload, "")) as run:
+            with self.assertRaisesRegex(ValueError, "ffprobe metadata validation failed"):
+                ai_scene_assembly.assemble_ai_scenes(self.names)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")), [])
+
+    def test_ffprobe_infinite_width_rejected_before_ffmpeg(self):
+        payload = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":Infinity,"height":1920}]}'
+        with patch("ai_scene_assembly.subprocess.run",
+                   return_value=subprocess.CompletedProcess([], 0, payload, "")) as run:
+            with self.assertRaisesRegex(ValueError, "ffprobe metadata validation failed"):
+                ai_scene_assembly.assemble_ai_scenes(self.names)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")), [])
+
+
 if __name__ == "__main__":
     unittest.main()
