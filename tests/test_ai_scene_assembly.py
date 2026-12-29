@@ -1,4 +1,5 @@
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -63,6 +64,63 @@ class SceneAssemblyTests(unittest.TestCase):
             ai_scene_assembly.assemble_ai_scenes(self.names)
         run.assert_not_called()
 
+    def test_parallel_assemblies_preserve_existing_and_each_others_outputs(self):
+        ai_scene_assembly.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        protected = ai_scene_assembly.OUTPUT_DIR / "user-existing.mp4"
+        protected.write_bytes(b"must-not-change")
+        barrier = threading.Barrier(2)
+        results, errors = [], []
+
+        def probe(path):
+            return (9.0, 1080, 1920) if ".tmp.mp4" in path.name else (4.5, 320, 180)
+
+        def fake_ffmpeg(command, **kwargs):
+            barrier.wait(timeout=5)
+            Path(command[-1]).write_bytes(b"result-from-this-request")
+
+        def worker():
+            try:
+                with patch("ai_scene_assembly._probe", side_effect=probe), patch(
+                    "ai_scene_assembly.subprocess.run", side_effect=fake_ffmpeg
+                ):
+                    results.append(ai_scene_assembly.assemble_ai_scenes(self.names))
+            except Exception as exc:
+                errors.append(exc)
+
+        workers = [threading.Thread(target=worker) for _ in range(2)]
+        for worker_thread in workers:
+            worker_thread.start()
+        for worker_thread in workers:
+            worker_thread.join(timeout=12)
+
+        self.assertFalse(errors, errors)
+        self.assertEqual(len(results), 2)
+        self.assertNotEqual(results[0]["filename"], results[1]["filename"])
+        self.assertEqual(protected.read_bytes(), b"must-not-change")
+        for result in results:
+            self.assertEqual(Path(result["path"]).read_bytes(), b"result-from-this-request")
+        self.assertFalse(list(ai_scene_assembly.OUTPUT_DIR.glob(".*.tmp.mp4")))
+
+    def test_assembly_uses_private_snapshot_paths_not_original_scene_paths(self):
+        captured_concat = []
+
+        def probe(path):
+            return (9.0, 1080, 1920) if ".tmp.mp4" in path.name else (4.5, 320, 180)
+
+        def fake_ffmpeg(command, **kwargs):
+            concat_path = Path(command[command.index("-i") + 1])
+            captured_concat.append(concat_path.read_text())
+            Path(command[-1]).write_bytes(b"assembled")
+
+        with patch("ai_scene_assembly._probe", side_effect=probe), patch(
+            "ai_scene_assembly.subprocess.run", side_effect=fake_ffmpeg
+        ):
+            result = ai_scene_assembly.assemble_ai_scenes(self.names)
+
+        for original_name in self.names:
+            self.assertNotIn(str(ai_scene_assembly.SCENE_DIR / original_name), captured_concat[0])
+        self.assertIn("moty-ai-assembly-", captured_concat[0])
+        self.assertTrue(Path(result["path"]).is_file())
 
 if __name__ == "__main__":
     unittest.main()
