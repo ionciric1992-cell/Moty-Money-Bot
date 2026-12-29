@@ -27,6 +27,9 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
         if command[0] == "ffmpeg":
             Path(command[-1]).write_bytes(b"partial output")
             return subprocess.CompletedProcess(command, 0, "", "")
+        if Path(command[-1]).parent == ai_scene_assembly.SCENE_DIR:
+            valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
+            return subprocess.CompletedProcess(command, 0, valid_input, "")
         raise subprocess.TimeoutExpired(command, timeout=30)
 
     def test_ffprobe_timeout_removes_partial_mp4_and_returns_safe_error(self):
@@ -51,6 +54,9 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
         if command[0] == "ffmpeg":
             Path(command[-1]).write_bytes(b"partial output")
             return subprocess.CompletedProcess(command, 0, "", "")
+        if Path(command[-1]).parent == ai_scene_assembly.SCENE_DIR:
+            valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
+            return subprocess.CompletedProcess(command, 0, valid_input, "")
         return subprocess.CompletedProcess(command, 0, "{broken json", "")
 
     def test_invalid_ffprobe_json_removes_output(self):
