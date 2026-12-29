@@ -678,7 +678,8 @@ def get_edited_video(filename):
     if not re.fullmatch(r"[0-9a-f]{32}\.mp4", filename):
         raise ValueError("Invalid edited filename.")
     path = EDITED_DIR / filename
-    if not path.is_file():
+    # Do not follow a symlink out of the edited-video storage directory.
+    if path.is_symlink() or not path.is_file():
         raise ValueError("Edited video was not found.")
     return path
 
