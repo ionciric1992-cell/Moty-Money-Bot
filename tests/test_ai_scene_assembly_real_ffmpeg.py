@@ -61,7 +61,7 @@ class RealFFmpegAssemblyTests(unittest.TestCase):
 
     def test_corrupt_mp4_input_fails_and_partial_output_is_removed(self):
         (ai_scene_assembly.SCENE_DIR / self.names[0]).write_bytes(b"not a valid mp4")
-        with self.assertRaisesRegex(ValueError, "assembly or final video validation failed"):
+        with self.assertRaisesRegex(ValueError, "ffprobe metadata validation failed"):
             ai_scene_assembly.assemble_ai_scenes(self.names)
         self.assertFalse(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")))
 
