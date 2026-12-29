@@ -71,7 +71,7 @@ class AssemblyProbeValidationTests(unittest.TestCase):
         with patch("ai_scene_assembly.subprocess.run", return_value=subprocess.CompletedProcess([], 0, payload, "")) as run:
             with self.assertRaisesRegex(ValueError, "invalid dimensions or duration"):
                 ai_scene_assembly.assemble_ai_scenes(self.names)
-        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_count, 1)
         self.assertTrue(all(call.args[0][0] == "ffprobe" for call in run.call_args_list))
         self.assertEqual(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")), [])
 
