@@ -27,7 +27,7 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
         if command[0] == "ffmpeg":
             Path(command[-1]).write_bytes(b"partial output")
             return subprocess.CompletedProcess(command, 0, "", "")
-        if Path(command[-1]).parent == ai_scene_assembly.SCENE_DIR:
+        if Path(command[-1]).name.startswith('scene-'):
             valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
             return subprocess.CompletedProcess(command, 0, valid_input, "")
         raise subprocess.TimeoutExpired(command, timeout=30)
@@ -48,7 +48,7 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
 
     def test_ffmpeg_timeout_removes_partial_mp4(self):
         with patch("ai_scene_assembly.subprocess.run", side_effect=self.fake_ffmpeg_timeout):
-            with self.assertRaisesRegex(ValueError, "FFmpeg assembly or final video validation failed"):
+            with self.assertRaisesRegex(ValueError, "ffprobe metadata validation failed"):
                 ai_scene_assembly.assemble_ai_scenes(self.names)
         self.assertEqual(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")), [])
 
