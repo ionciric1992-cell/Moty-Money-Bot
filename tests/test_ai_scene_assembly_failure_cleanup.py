@@ -40,7 +40,7 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
 
     def fake_ffmpeg_timeout(self, *args, **kwargs):
         command = args[0]
-        if command[0] == "ffprobe" and Path(command[-1]).parent == ai_scene_assembly.SCENE_DIR:
+        if command[0] == "ffprobe":
             valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
             return subprocess.CompletedProcess(command, 0, valid_input, "")
         Path(command[-1]).write_bytes(b"partial output")
