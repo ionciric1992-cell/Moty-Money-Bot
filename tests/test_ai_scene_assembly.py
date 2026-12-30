@@ -80,18 +80,22 @@ class SceneAssemblyTests(unittest.TestCase):
 
         def worker():
             try:
-                with patch("ai_scene_assembly._probe", side_effect=probe), patch(
-                    "ai_scene_assembly.subprocess.run", side_effect=fake_ffmpeg
-                ):
-                    results.append(ai_scene_assembly.assemble_ai_scenes(self.names))
+                results.append(ai_scene_assembly.assemble_ai_scenes(self.names))
             except Exception as exc:
                 errors.append(exc)
 
+        # Patch subprocess once in the parent thread. Installing/restoring the
+        # same module-global patch independently inside both workers races:
+        # one worker can restore the real subprocess.run while the other is
+        # still assembling, causing unrelated FFmpeg/ffprobe calls to leak.
         workers = [threading.Thread(target=worker) for _ in range(2)]
-        for worker_thread in workers:
-            worker_thread.start()
-        for worker_thread in workers:
-            worker_thread.join(timeout=12)
+        with patch("ai_scene_assembly._probe", side_effect=probe), patch(
+            "ai_scene_assembly.subprocess.run", side_effect=fake_ffmpeg
+        ):
+            for worker_thread in workers:
+                worker_thread.start()
+            for worker_thread in workers:
+                worker_thread.join(timeout=12)
 
         self.assertFalse(errors, errors)
         self.assertEqual(len(results), 2)
