@@ -84,6 +84,27 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
                              for path in ai_scene_assembly.OUTPUT_DIR.iterdir()))
 
 
+    def test_atomic_publish_failure_removes_temp_and_never_exposes_final_mp4(self):
+        ai_scene_assembly.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+        def fake_ffmpeg(command, *args, **kwargs):
+            temp_path = Path(command[-1])
+            temp_path.write_bytes(b"validated synthetic output")
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with patch("ai_scene_assembly._validate_scene_inputs"):
+            with patch("ai_scene_assembly._probe",
+                       return_value=(9.0, 1080, 1920)):
+                with patch("ai_scene_assembly.subprocess.run", side_effect=fake_ffmpeg):
+                    with patch.object(Path, "replace", side_effect=OSError("publish failed")):
+                        with self.assertRaisesRegex(OSError, "publish failed"):
+                            ai_scene_assembly.assemble_ai_scenes(self.names)
+
+        self.assertFalse(any(p.name.startswith(".") and p.name.endswith(".tmp.mp4")
+                             for p in ai_scene_assembly.OUTPUT_DIR.iterdir()))
+        self.assertEqual(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")), [])
+
+
     def fake_ffmpeg_timeout(self, *args, **kwargs):
         command = args[0]
         if command[0] == "ffprobe":
