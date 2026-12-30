@@ -30,7 +30,7 @@ class AssemblyProbeValidationTests(unittest.TestCase):
             # Input preflight must pass; the targeted malformed metadata belongs
             # to the assembled output, which is what these tests exercise.
             path = Path(command[-1])
-            if path.name.startswith("scene-") or path.parent == ai_scene_assembly.SCENE_DIR:
+            if path.parent != ai_scene_assembly.OUTPUT_DIR:
                 valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
                 return subprocess.CompletedProcess(command, 0, valid_input, "")
             return subprocess.CompletedProcess(command, 0, probe_stdout, "")
@@ -57,7 +57,7 @@ class AssemblyProbeValidationTests(unittest.TestCase):
             if command[0] == "ffmpeg":
                 Path(command[-1]).write_bytes(b"partial mp4")
                 return subprocess.CompletedProcess(command, 0, "", "")
-            if Path(command[-1]).name.startswith("scene-") or Path(command[-1]).parent == ai_scene_assembly.SCENE_DIR:
+            if Path(command[-1]).parent != ai_scene_assembly.OUTPUT_DIR:
                 valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
                 return subprocess.CompletedProcess(command, 0, valid_input, "")
             raise subprocess.CalledProcessError(1, command, stderr="probe failed")
