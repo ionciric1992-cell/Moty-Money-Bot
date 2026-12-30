@@ -35,7 +35,7 @@ class AICreativePipelineSmokeTests(unittest.TestCase):
              patch.object(runway_video, "download_output", side_effect=fake_download), \
              patch("ai_scene_render.subprocess.run", side_effect=fake_ffmpeg), \
              patch("ai_scene_assembly.subprocess.run", side_effect=fake_ffmpeg), \
-             patch("ai_scene_assembly._probe", side_effect=lambda path: (4.8, 320, 180) if Path(path).parent == ai_scene_assembly.SCENE_DIR else (9.6, 1080, 1920)):
+             patch("ai_scene_assembly._probe", side_effect=lambda path: (4.8, 320, 180) if Path(path).name.startswith('scene-') else (9.6, 1080, 1920)):
             first = ai_scene_render.generate_vertical_scene("Fashion scene one", duration=5)
             second = ai_scene_render.generate_vertical_scene("Fashion scene two", duration=5)
             assembled = ai_scene_assembly.assemble_ai_scenes(
