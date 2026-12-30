@@ -30,7 +30,8 @@ class AssemblyPathSafetyTests(unittest.TestCase):
     def _probe_success(self, command, **kwargs):
         if command[0] == "ffprobe":
             path = Path(command[-1])
-            if path.name.startswith('scene-'):
+            if self._input_probe_count < 2:
+                self._input_probe_count += 1
                 payload = {"format": {"duration": "4.5"}, "streams": [
                     {"codec_type": "video", "width": 320, "height": 180}]}
             else:
@@ -40,6 +41,7 @@ class AssemblyPathSafetyTests(unittest.TestCase):
         raise AssertionError("Unexpected command")
 
     def test_failed_ffmpeg_preserves_sources_existing_mp4_and_cleans_temp_dir(self):
+        self._input_probe_count = 0
         existing = ai_scene_assembly.OUTPUT_DIR / "already-there.mp4"
         existing.write_bytes(b"keep-this-existing-video")
         before_temp_dirs = set(Path(tempfile.gettempdir()).glob("moty-ai-assembly-*"))
@@ -62,6 +64,7 @@ class AssemblyPathSafetyTests(unittest.TestCase):
         self.assertEqual(after_temp_dirs, before_temp_dirs)
 
     def test_preflight_failure_preserves_sources_and_existing_output(self):
+        self._input_probe_count = 0
         existing = ai_scene_assembly.OUTPUT_DIR / "previous.mp4"
         existing.write_bytes(b"previous-good-video")
         def run(command, **kwargs):
