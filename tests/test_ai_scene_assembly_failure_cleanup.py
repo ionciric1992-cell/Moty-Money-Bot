@@ -86,6 +86,8 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
 
     def test_atomic_publish_failure_removes_temp_and_never_exposes_final_mp4(self):
         ai_scene_assembly.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        unrelated = ai_scene_assembly.OUTPUT_DIR / "existing-user-video.mp4"
+        unrelated.write_bytes(b"must survive failed atomic publish")
 
         def fake_ffmpeg(command, *args, **kwargs):
             temp_path = Path(command[-1])
@@ -102,7 +104,9 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
 
         self.assertFalse(any(p.name.startswith(".") and p.name.endswith(".tmp.mp4")
                              for p in ai_scene_assembly.OUTPUT_DIR.iterdir()))
-        self.assertEqual(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")), [])
+        self.assertEqual(unrelated.read_bytes(), b"must survive failed atomic publish")
+        self.assertEqual([p.name for p in ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")],
+                         ["existing-user-video.mp4"])
 
 
     def fake_ffmpeg_timeout(self, *args, **kwargs):
