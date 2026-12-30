@@ -56,10 +56,16 @@ class AssemblyProbeValidationTests(unittest.TestCase):
         self.assertEqual(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")), [])
 
     def test_ffprobe_nonzero_exit_removes_output_and_normalizes_error(self):
+        final_output_path = None
+
         def run(command, *args, **kwargs):
+            nonlocal final_output_path
             if command[0] == "ffmpeg":
-                Path(command[-1]).write_bytes(b"partial mp4")
+                final_output_path = Path(command[-1])
+                final_output_path.write_bytes(b"partial mp4")
                 return subprocess.CompletedProcess(command, 0, "", "")
+            # Input probes happen before FFmpeg creates the final output.
+            # Match the final probe against the exact path FFmpeg produced.
             if Path(command[-1]) != final_output_path:
                 valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
                 return subprocess.CompletedProcess(command, 0, valid_input, "")
