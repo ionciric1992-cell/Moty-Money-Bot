@@ -23,14 +23,17 @@ class AssemblyProbeValidationTests(unittest.TestCase):
             self.names.append(name)
 
     def fake_ffmpeg_then_probe(self, probe_stdout):
+        final_output_path = None
         def run(command, *args, **kwargs):
+            nonlocal final_output_path
             if command[0] == "ffmpeg":
-                Path(command[-1]).write_bytes(b"partial mp4")
+                final_output_path = Path(command[-1])
+                final_output_path.write_bytes(b"partial mp4")
                 return subprocess.CompletedProcess(command, 0, "", "")
-            # Input preflight must pass; the targeted malformed metadata belongs
-            # to the assembled output, which is what these tests exercise.
+            # Identify the final probe by the exact output path FFmpeg created,
+            # not by temporary filename conventions.
             path = Path(command[-1])
-            if not (path.parent == ai_scene_assembly.OUTPUT_DIR and path.name.startswith(".") and path.name.endswith(".tmp.mp4")):
+            if path != final_output_path:
                 valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
                 return subprocess.CompletedProcess(command, 0, valid_input, "")
             return subprocess.CompletedProcess(command, 0, probe_stdout, "")
@@ -57,7 +60,7 @@ class AssemblyProbeValidationTests(unittest.TestCase):
             if command[0] == "ffmpeg":
                 Path(command[-1]).write_bytes(b"partial mp4")
                 return subprocess.CompletedProcess(command, 0, "", "")
-            if not (Path(command[-1]).parent == ai_scene_assembly.OUTPUT_DIR and Path(command[-1]).name.startswith(".") and Path(command[-1]).name.endswith(".tmp.mp4")):
+            if Path(command[-1]) != final_output_path:
                 valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
                 return subprocess.CompletedProcess(command, 0, valid_input, "")
             raise subprocess.CalledProcessError(1, command, stderr="probe failed")
