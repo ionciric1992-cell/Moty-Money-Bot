@@ -33,11 +33,20 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, valid_input, "")
         raise subprocess.TimeoutExpired(command, timeout=30)
 
-    def test_ffprobe_timeout_removes_partial_mp4_and_returns_safe_error(self):
+    def test_ffprobe_timeout_removes_partial_mp4_and_preserves_unrelated_mp4(self):
+        ai_scene_assembly.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        unrelated = ai_scene_assembly.OUTPUT_DIR / "existing-user-video.mp4"
+        unrelated.write_bytes(b"must not be deleted by this assembly")
+
         with patch("ai_scene_assembly.subprocess.run", side_effect=self.fake_ffmpeg_then_fail_probe):
             with self.assertRaisesRegex(ValueError, "ffprobe metadata validation failed"):
                 ai_scene_assembly.assemble_ai_scenes(self.names)
-        self.assertEqual(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")), [])
+
+        self.assertFalse(any(p.name.startswith(".") and p.name.endswith(".tmp.mp4")
+                             for p in ai_scene_assembly.OUTPUT_DIR.iterdir()))
+        self.assertEqual(unrelated.read_bytes(), b"must not be deleted by this assembly")
+        self.assertEqual([p.name for p in ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")],
+                         ["existing-user-video.mp4"])
 
     def fake_ffmpeg_timeout(self, *args, **kwargs):
         command = args[0]
