@@ -25,9 +25,10 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
     def fake_ffmpeg_then_fail_probe(self, *args, **kwargs):
         command = args[0]
         if command[0] == "ffmpeg":
-            Path(command[-1]).write_bytes(b"partial output")
+            self.final_output_path = Path(command[-1])
+            self.final_output_path.write_bytes(b"partial output")
             return subprocess.CompletedProcess(command, 0, "", "")
-        if not (Path(command[-1]).parent == ai_scene_assembly.OUTPUT_DIR and Path(command[-1]).name.startswith('.') and Path(command[-1]).name.endswith('.tmp.mp4')):
+        if Path(command[-1]) != self.final_output_path:
             valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
             return subprocess.CompletedProcess(command, 0, valid_input, "")
         raise subprocess.TimeoutExpired(command, timeout=30)
@@ -43,7 +44,8 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
         if command[0] == "ffprobe":
             valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
             return subprocess.CompletedProcess(command, 0, valid_input, "")
-        Path(command[-1]).write_bytes(b"partial output")
+        self.final_output_path = Path(command[-1])
+        self.final_output_path.write_bytes(b"partial output")
         raise subprocess.TimeoutExpired(command, timeout=ai_scene_assembly.FFMPEG_TIMEOUT)
 
     def test_ffmpeg_timeout_removes_partial_mp4(self):
