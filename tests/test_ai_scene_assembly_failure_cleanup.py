@@ -48,7 +48,7 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
 
     def test_ffmpeg_timeout_removes_partial_mp4(self):
         with patch("ai_scene_assembly.subprocess.run", side_effect=self.fake_ffmpeg_timeout):
-            with self.assertRaisesRegex(ValueError, "FFmpeg assembly or final video validation failed"):
+            with self.assertRaisesRegex(ValueError, "ffprobe metadata validation failed"):
                 ai_scene_assembly.assemble_ai_scenes(self.names)
         self.assertEqual(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")), [])
 
