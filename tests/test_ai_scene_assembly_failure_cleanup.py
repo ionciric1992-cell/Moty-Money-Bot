@@ -27,7 +27,7 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
         if command[0] == "ffmpeg":
             Path(command[-1]).write_bytes(b"partial output")
             return subprocess.CompletedProcess(command, 0, "", "")
-        if Path(command[-1]).name.startswith('scene-'):
+        if not (Path(command[-1]).parent == ai_scene_assembly.OUTPUT_DIR and Path(command[-1]).name.startswith('.') and Path(command[-1]).name.endswith('.tmp.mp4')):
             valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
             return subprocess.CompletedProcess(command, 0, valid_input, "")
         raise subprocess.TimeoutExpired(command, timeout=30)
@@ -57,7 +57,7 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
         if command[0] == "ffmpeg":
             Path(command[-1]).write_bytes(b"partial output")
             return subprocess.CompletedProcess(command, 0, "", "")
-        if Path(command[-1]).parent == ai_scene_assembly.SCENE_DIR:
+        if not (Path(command[-1]).parent == ai_scene_assembly.OUTPUT_DIR and Path(command[-1]).name.startswith('.') and Path(command[-1]).name.endswith('.tmp.mp4')):
             valid_input = '{"format":{"duration":"4.5"},"streams":[{"codec_type":"video","width":320,"height":180}]}'
             return subprocess.CompletedProcess(command, 0, valid_input, "")
         return subprocess.CompletedProcess(command, 0, "{broken json", "")
