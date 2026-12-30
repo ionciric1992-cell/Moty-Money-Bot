@@ -30,7 +30,7 @@ class AssemblyPathSafetyTests(unittest.TestCase):
     def _probe_success(self, command, **kwargs):
         if command[0] == "ffprobe":
             path = Path(command[-1])
-            if path.parent == ai_scene_assembly.SCENE_DIR:
+            if path.name.startswith('scene-'):
                 payload = {"format": {"duration": "4.5"}, "streams": [
                     {"codec_type": "video", "width": 320, "height": 180}]}
             else:
