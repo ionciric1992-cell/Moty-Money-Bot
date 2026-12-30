@@ -48,6 +48,42 @@ class AssemblyFailureCleanupTests(unittest.TestCase):
         self.assertEqual([p.name for p in ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")],
                          ["existing-user-video.mp4"])
 
+    def test_parallel_assemblies_use_isolated_temp_and_final_paths(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        ai_scene_assembly.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        ffmpeg_barrier = Barrier(2)
+        seen_temp_paths = []
+        seen_lock = __import__("threading").Lock()
+
+        def fake_run(command, *args, **kwargs):
+            self.assertEqual(command[0], "ffmpeg")
+            temp_path = Path(command[-1])
+            with seen_lock:
+                seen_temp_paths.append(temp_path)
+            temp_path.write_bytes(b"complete synthetic mp4")
+            ffmpeg_barrier.wait(timeout=10)
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with patch("ai_scene_assembly._validate_scene_inputs"):
+            with patch("ai_scene_assembly._probe",
+                       return_value=(9.0, 1080, 1920)):
+                with patch("ai_scene_assembly.subprocess.run", side_effect=fake_run):
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        results = list(pool.map(
+                            lambda _index: ai_scene_assembly.assemble_ai_scenes(self.names),
+                            range(2),
+                        ))
+
+        final_paths = [result["path"] for result in results]
+        self.assertEqual(len(set(final_paths)), 2)
+        self.assertEqual(len(set(seen_temp_paths)), 2)
+        self.assertTrue(all(path.is_file() for path in final_paths))
+        self.assertFalse(any(path.name.startswith(".") and path.name.endswith(".tmp.mp4")
+                             for path in ai_scene_assembly.OUTPUT_DIR.iterdir()))
+
+
     def fake_ffmpeg_timeout(self, *args, **kwargs):
         command = args[0]
         if command[0] == "ffprobe":
