@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import ai_scene_assembly
 
@@ -64,6 +65,30 @@ class RealFFmpegAssemblyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ffprobe metadata validation failed"):
             ai_scene_assembly.assemble_ai_scenes(self.names)
         self.assertFalse(list(ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")))
+
+    def test_real_ffmpeg_encoding_failure_cleans_temp_and_preserves_existing_mp4(self):
+        ai_scene_assembly.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        unrelated = ai_scene_assembly.OUTPUT_DIR / "user-existing.mp4"
+        unrelated.write_bytes(b"must remain untouched")
+        real_run = subprocess.run
+
+        def run_real_ffmpeg_with_bad_filter(command, *args, **kwargs):
+            if command[0] == "ffmpeg":
+                command = list(command)
+                command[command.index("-vf") + 1] = "this_filter_does_not_exist"
+            return real_run(command, *args, **kwargs)
+
+        with patch("ai_scene_assembly.subprocess.run",
+                   side_effect=run_real_ffmpeg_with_bad_filter):
+            with self.assertRaises(subprocess.CalledProcessError):
+                ai_scene_assembly.assemble_ai_scenes(self.names)
+
+        self.assertEqual(unrelated.read_bytes(), b"must remain untouched")
+        self.assertEqual(
+            [path.name for path in ai_scene_assembly.OUTPUT_DIR.glob("*.mp4")],
+            ["user-existing.mp4"],
+        )
+        self.assertFalse(list(ai_scene_assembly.OUTPUT_DIR.glob(".*.tmp.mp4")))
 
 
 if __name__ == "__main__":
